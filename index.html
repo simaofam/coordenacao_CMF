@@ -987,6 +987,19 @@ code{background:rgba(0,0,0,.08);padding:.05rem .35rem;border-radius:3px;font-siz
         </div>
         <div class="fg"><label>Em lista desde</label><input type="date" id="espDataLista"></div>
       </div>
+      <div class="fr fc2">
+        <div class="fg"><label>N&#237;vel</label>
+          <select id="espNivelLE">
+            <option value="">-- sem n&#237;vel --</option>
+            <option value="ini">Inicia&#231;&#227;o</option>
+            <option value="n1">N&#237;vel 1</option>
+            <option value="n2">N&#237;vel 2</option>
+            <option value="n3">N&#237;vel 3</option>
+            <option value="n4">N&#237;vel 4</option>
+          </select>
+        </div>
+        <div class="fg"><label>Hor&#225;rio do e@Sport</label><input type="text" id="espHorarioTxt" readonly style="background:#f5f5f5;color:#666"></div>
+      </div>
 
       <div style="background:#eef3f9;border-left:4px solid #0a3d6b;border-radius:6px;padding:.6rem .85rem;margin:.75rem 0 .5rem">
         <strong style="color:#0a3d6b;font-size:.88rem">Contacto</strong>
@@ -1010,6 +1023,18 @@ code{background:rgba(0,0,0,.08);padding:.05rem .35rem;border-radius:3px;font-siz
       <button class="btn br" id="espDelBtn" onclick="deleteEspera()" style="margin-right:auto;display:none">&#128465; Eliminar</button>
       <button class="btn bo" onclick="closeEspModal()" style="margin-right:.5rem">Cancelar</button>
       <button class="btn bp" onclick="saveEspera()">Guardar</button>
+    </div>
+  </div>
+</div>
+
+<!-- MODAL LISTA DO CARTÃO -->
+<div class="mo" id="mEspLista">
+  <div class="md" style="width:min(900px,96vw);max-height:92vh;overflow-y:auto">
+    <div class="mh"><h3 id="mEspListaTitle">Lista</h3><button class="mc" onclick="closeEspListaModal()">&#215;</button></div>
+    <div class="mb"><div id="espListaBox"></div></div>
+    <div class="mf">
+      <button class="exp-btn exp-pdf" onclick="exportEspListaPDF()" style="margin-right:auto">&#128196; PDF</button>
+      <button class="btn bp" onclick="closeEspListaModal()">Fechar</button>
     </div>
   </div>
 </div>
@@ -8243,6 +8268,7 @@ function exportAltWord() {
 // ═══ LISTA DE ESPERA ═══
 var espCat = 'todos';
 var espDia = '';
+var espNiv = '';   // '' = todos | 'ini' | 'n1','n2',... | '__none' = sem nível
 var espSearch = '';
 var editEspId = null;
 var espImpRows = [];
@@ -8270,6 +8296,74 @@ var ESP_DIAS = {
 };
 var ESP_DIA_LABELS = {seg_qui:'2&#170; e 5&#170;', ter_sex:'3&#170; e 6&#170;', qua_sab:'4&#170; e S&#225;b', sab:'S&#225;bado', dom:'Domingo'};
 function espDiaLabel(k) { return ESP_DIA_LABELS[k] || '&mdash;'; }
+// O nível vem do texto do horário do e@Sport: "LE 2ª e 5ª INI CRIANÇAS", "LE 3ª e 6ª 1 ADULTOS".
+// Os bebés não têm nível.
+function espNivelLE(horario) {
+  var t = String(horario||'').toUpperCase();
+  if (/BEB[EÉ]/.test(t)) return '';
+  if (/\bINI\b|INICIA/.test(t)) return 'ini';
+  var m = t.match(/(\d)\s*[º°]?\s+(?:CRIAN|ADULT)/);
+  if (m) return 'n' + m[1];
+  return '';
+}
+function espNivLabel(k) {
+  if (k === 'ini') return 'Inicia&#231;&#227;o';
+  if (k === '__none') return 'Sem n&#237;vel';
+  var m = String(k||'').match(/^n(\d)$/);
+  if (m) return 'N&#237;vel ' + m[1];
+  return '&mdash;';
+}
+function espNivOrdem(k) {
+  if (k === 'ini') return 0;
+  var m = String(k||'').match(/^n(\d)$/);
+  return m ? parseInt(m[1],10) : 99;
+}
+// Níveis que existem mesmo nos registos da categoria/dia em vista
+function espNiveisPresentes() {
+  var all = getEspera(), set = {}, semNivel = 0;
+  for (var i=0;i<all.length;i++) {
+    var r = all[i];
+    if (espCat !== 'todos' && (r.cat||'criancas') !== espCat) continue;
+    if (espDia === '__none') { if (r.dias) continue; }
+    else if (espDia && (r.dias||'') !== espDia) continue;
+    var nv = r.nivelLE || '';
+    if (nv) set[nv] = (set[nv]||0) + 1; else semNivel++;
+  }
+  var out = [];
+  for (var k in set) out.push({key:k, n:set[k]});
+  out.sort(function(a,b){ return espNivOrdem(a.key) - espNivOrdem(b.key); });
+  if (semNivel) out.push({key:'__none', n:semNivel});
+  return out;
+}
+// Preenche nivelLE nos registos antigos, a partir do horário que já lá está guardado.
+// Corre uma vez; depois de preenchido, o campo é editável na ficha e não é tocado.
+function migrateEsperaNivel() {
+  var mudou = 0;
+  for (var k in DB) {
+    var lst = DB[k] && DB[k].espera;
+    if (!lst || !lst.length) continue;
+    for (var i=0;i<lst.length;i++) {
+      if (lst[i].nivelLE === undefined) { lst[i].nivelLE = espNivelLE(lst[i].horario); mudou++; }
+    }
+  }
+  if (mudou) { try { localStorage.setItem('emf_db', JSON.stringify(DB)); } catch(e){} }
+  return mudou;
+}
+function buildEspNivBtns() {
+  if (!espDia) return '';                      // os níveis só aparecem depois de escolher o dia
+  var defs = espNiveisPresentes();
+  if (!defs.length) return '';
+  if (defs.length === 1 && defs[0].key === '__none') return '';
+  var html = '<div style="display:flex;gap:.5rem;flex-wrap:wrap;margin-bottom:1rem;padding-left:.9rem;border-left:3px solid #e0e6ef">';
+  for (var i=0;i<defs.length;i++) {
+    var on = (espNiv === defs[i].key);
+    html += '<button class="btn bsm '+(on?'bp':'bo')+'" data-espn="'+defs[i].key+'">&#127946; '+espNivLabel(defs[i].key)
+         +  ' <span style="opacity:.75;font-weight:400">('+defs[i].n+')</span></button>';
+  }
+  if (espNiv) html += '<button class="btn bsm bo" data-espn="" style="margin-left:.25rem">&#10005; Todos os n&#237;veis</button>';
+  html += '</div>';
+  return html;
+}
 function espDiasFromHorario(s) {
   var t = (s||'').toUpperCase();
   if (/2\s*[\u00aaA]?\s*E\s*5/.test(t)) return 'seg_qui';
@@ -8343,6 +8437,8 @@ function collectEspera() {
     if (espCat !== 'todos' && (r.cat||'criancas') !== espCat) return false;
     if (espDia === '__none') { if (r.dias) return false; }
     else if (espDia && (r.dias||'') !== espDia) return false;
+    if (espNiv === '__none') { if (r.nivelLE) return false; }
+    else if (espNiv && (r.nivelLE||'') !== espNiv) return false;
     if (q) {
       var hay = ((r.nome||'') + ' ' + (r.tel||'') + ' ' + (r.pref||'') + ' ' + (r.feedback||'')).toLowerCase();
       if (hay.indexOf(q) < 0) return false;
@@ -8354,7 +8450,8 @@ function collectEspera() {
 }
 
 // ── Separador ──
-function switchEspCat(k) { espCat = k; espDia = ''; renderEsperaTab(); }
+function switchEspCat(k) { espCat = k; espDia = ''; espNiv = ''; renderEsperaTab(); }
+function switchEspNiv(k) { espNiv = (espNiv === k) ? '' : k; renderEsperaTab(); }
 function switchEspDia(k) { espDia = (espDia === k) ? '' : k; renderEsperaTab(); }
 // Conta quantos esperam em cada conjugação de dias (dentro da categoria ativa)
 function espDiaCount(diaKey) {
@@ -8392,6 +8489,7 @@ function renderEsperaTab() {
   }
   var box = document.getElementById('esp-box'); if (!box) return;
   var html = buildEspDiaBtns();
+  html += buildEspNivBtns();
   html += '<div style="display:flex;gap:.65rem;flex-wrap:wrap;align-items:center;margin-bottom:1rem">';
   html += '<button class="btn bp bsm" id="esp-add">&#10133; Adicionar</button>';
   html += '<button class="btn bo bsm" id="esp-imp">&#128229; Importar do e@Sport</button>';
@@ -8403,8 +8501,12 @@ function renderEsperaTab() {
   box.innerHTML = html;
   var db = box.querySelectorAll('[data-espd]');
   for (var i=0;i<db.length;i++) (function(b){
-    b.onclick = function(){ var v = b.getAttribute('data-espd'); espDia = (v === espDia) ? '' : v; renderEsperaTab(); };
+    b.onclick = function(){ var v = b.getAttribute('data-espd'); espDia = (v === espDia) ? '' : v; espNiv = ''; renderEsperaTab(); };
   })(db[i]);
+  var nb = box.querySelectorAll('[data-espn]');
+  for (var i=0;i<nb.length;i++) (function(b){
+    b.onclick = function(){ var v = b.getAttribute('data-espn'); espNiv = (v === espNiv) ? '' : v; renderEsperaTab(); };
+  })(nb[i]);
   var ab = document.getElementById('esp-add'); if (ab) ab.onclick = function(){ openEspModal(null); };
   var ib = document.getElementById('esp-imp'); if (ib) ib.onclick = function(){ openEspImpModal(); };
   var dd = document.getElementById('esp-dedup'); if (dd) dd.onclick = function(){ espLimparDuplicados(); };
@@ -8412,9 +8514,16 @@ function renderEsperaTab() {
   if (sb) sb.oninput = function(){ espSearch = sb.value; refreshEsperaData(); };
   refreshEsperaData();
 }
+function wireEspCards() {
+  var s = document.getElementById('esp-summary'); if (!s) return;
+  var cs = s.querySelectorAll('[data-espcard]');
+  for (var i=0;i<cs.length;i++) (function(el){
+    el.onclick = function(){ openEspListaModal(el.getAttribute('data-espcard')); };
+  })(cs[i]);
+}
 function refreshEsperaData() {
   var list = collectEspera();
-  var s = document.getElementById('esp-summary'); if (s) s.innerHTML = buildEspSummaryHTML(list);
+  var s = document.getElementById('esp-summary'); if (s) { s.innerHTML = buildEspSummaryHTML(list); wireEspCards(); }
   var t = document.getElementById('esp-table');
   if (!t) return;
   t.innerHTML = buildEspTableHTML(list, true);
@@ -8433,7 +8542,7 @@ function refreshEsperaData() {
         break;
       }
       commit();
-      if (f === 'estado') refreshEsperaData(); else { var s2=document.getElementById('esp-summary'); if (s2) s2.innerHTML = buildEspSummaryHTML(collectEspera()); }
+      if (f === 'estado') refreshEsperaData(); else { var s2=document.getElementById('esp-summary'); if (s2) { s2.innerHTML = buildEspSummaryHTML(collectEspera()); wireEspCards(); } }
     };
   })(fs[i]);
 }
@@ -8445,19 +8554,23 @@ function buildEspSummaryHTML(list) {
     if (e === 'interessado' || e === 'pensar') interessados++;
     if (e === 'inscrito') inscritos++;
   }
-  var card = function(lbl, val, color) {
-    return '<div class="card" style="flex:1;min-width:120px;text-align:center;margin:0;padding:.65rem">'
+  var card = function(lbl, val, color, tipo) {
+    var clic = tipo ? ' data-espcard="'+tipo+'" style="flex:1;min-width:120px;text-align:center;margin:0;padding:.65rem;cursor:pointer;transition:box-shadow .15s" title="Ver a lista"'
+                    : ' style="flex:1;min-width:120px;text-align:center;margin:0;padding:.65rem"';
+    return '<div class="card"'+clic+'>'
       + '<div style="font-size:.62rem;color:var(--g4);font-weight:700;text-transform:uppercase;letter-spacing:.03em">'+lbl+'</div>'
-      + '<div style="font-size:1.5rem;font-weight:700;color:'+color+'">'+val+'</div></div>';
+      + '<div style="font-size:1.5rem;font-weight:700;color:'+color+'">'+val+'</div>'
+      + (tipo ? '<div style="font-size:.6rem;color:#1565c0;font-weight:700;margin-top:.1rem">ver lista &rsaquo;</div>' : '')
+      + '</div>';
   };
   var html = '<div style="font-size:.82rem;color:var(--g7);margin-bottom:.6rem">'+espCatLabel(espCat)+' &middot; '+list.length+' pessoa'+(list.length===1?'':'s')+' na lista</div>';
   html += '<div style="display:flex;gap:.75rem;flex-wrap:wrap">';
-  html += card('Na lista', list.length, '#0a3d6b');
-  html += card('Por contactar', porContactar, '#8a94a6');
-  html += card('Interessados', interessados, '#2e7d32');
-  html += card('J&#225; inscritos', inscritos, '#1565c0');
+  html += card('Na lista', list.length, '#0a3d6b', list.length ? 'lista' : '');
+  html += card('Por contactar', porContactar, '#8a94a6', porContactar ? 'contactar' : '');
+  html += card('Interessados', interessados, '#2e7d32', interessados ? 'interessados' : '');
+  html += card('J&#225; inscritos', inscritos, '#1565c0', inscritos ? 'inscritos' : '');
   var vg = espVagasCount(espCat);
-  if (vg !== null) html += card('Vagas no mapa', vg, vg>0 ? '#2e7d32' : '#c62828');
+  if (vg !== null) html += card('Vagas no mapa', vg, vg>0 ? '#2e7d32' : '#c62828', 'vagas');
   html += '</div>';
   if (vg !== null && vg > 0 && porContactar + interessados > 0) {
     html += '<div style="background:#e8f5e9;border-left:4px solid #2e7d32;border-radius:6px;padding:.55rem .85rem;margin-top:.7rem;font-size:.8rem;color:#1a2332">'
@@ -8475,7 +8588,8 @@ function buildEspTableHTML(list, withEdit) {
     var id = escapeHTML(r.id);
     html += '<tr>';
     html += '<td style="white-space:nowrap"><span style="font-weight:700;color:#0a3d6b">'+espDiaLabel(r.dias)+'</span>'
-          + (r.horario?'<div style="font-size:.68rem;color:#888">'+escapeHTML(espHorarioShort(r.horario))+'</div>':'')+'</td>';
+          + (r.nivelLE?'<div style="font-size:.7rem;color:#1565c0;font-weight:600">'+espNivLabel(r.nivelLE)+'</div>':'')
+          + (r.horario?'<div style="font-size:.66rem;color:#aaa">'+escapeHTML(espHorarioShort(r.horario))+'</div>':'')+'</td>';
     html += '<td style="font-weight:700;color:#0a3d6b">'+escapeHTML(r.pos||String(i+1))+'</td>';
     html += '<td style="font-size:.72rem;color:#555">'+escapeHTML(r.cartao||'')+'</td>';
     html += '<td style="text-align:left;font-weight:600">'+escapeHTML(r.nome||'—')+(r.pref?'<div style="font-size:.7rem;color:#888;font-weight:400">'+escapeHTML(r.pref)+'</div>':'')+'</td>';
@@ -8502,6 +8616,68 @@ function buildEspTableHTML(list, withEdit) {
   }
   html += '</table>';
   return html;
+}
+
+// ── Lista por detrás de cada cartão ──
+var espListaTipo = '';
+var ESP_LISTA_DEFS = {
+  lista:        {titulo:'Na lista',       filtro:function(r){ return true; }},
+  contactar:    {titulo:'Por contactar',  filtro:function(r){ return !(r.estado||''); }},
+  interessados: {titulo:'Interessados',   filtro:function(r){ var e=r.estado||''; return e==='interessado'||e==='pensar'; }},
+  inscritos:    {titulo:'Já inscritos', filtro:function(r){ return (r.estado||'')==='inscrito'; }}
+};
+function espListaAtual() {
+  var def = ESP_LISTA_DEFS[espListaTipo];
+  if (!def) return [];
+  return collectEspera().filter(def.filtro);
+}
+function espListaTitulo() {
+  var def = ESP_LISTA_DEFS[espListaTipo];
+  var t = def ? def.titulo : 'Lista';
+  var ctx = [espPlain(espCatLabel(espCat))];
+  if (espDia) ctx.push(espDia === '__none' ? 'sem dias' : espPlain(espDiaLabel(espDia)));
+  if (espNiv) ctx.push(espPlain(espNivLabel(espNiv)));
+  return t + ' — ' + ctx.join(' · ');
+}
+function openEspListaModal(tipo) {
+  if (tipo === 'vagas') { openVagasModal(); return; }   // o cartão das vagas abre a lista de vagas
+  if (!ESP_LISTA_DEFS[tipo]) return;
+  espListaTipo = tipo;
+  document.getElementById('mEspListaTitle').innerHTML = escapeHTML(espListaTitulo());
+  document.getElementById('espListaBox').innerHTML = buildEspListaHTML(true);
+  document.getElementById('mEspLista').classList.add('open');
+  var box = document.getElementById('espListaBox');
+  var bs = box.querySelectorAll('button[data-elid]');
+  for (var i=0;i<bs.length;i++) (function(b){
+    b.onclick = function(){ closeEspListaModal(); openEspModal(b.getAttribute('data-elid')); };
+  })(bs[i]);
+}
+function closeEspListaModal() { document.getElementById('mEspLista').classList.remove('open'); }
+function buildEspListaHTML(comBotao) {
+  var list = espListaAtual();
+  if (!list.length) return '<p style="color:var(--g4);text-align:center;padding:1.5rem">Ningu&#233;m nesta lista.</p>';
+  var html = '<div style="font-size:.84rem;color:var(--g7);margin-bottom:.7rem">'+list.length+' pessoa'+(list.length===1?'':'s')+'</div>';
+  html += '<div style="overflow-x:auto"><table class="sg" style="min-width:720px;font-size:.78rem">';
+  html += '<tr><th style="width:34px">#</th><th>Nome</th><th>Telefone</th><th>Dias &middot; N&#237;vel</th><th>Em lista desde</th><th>Data contacto</th><th>Estado</th><th>Feedback</th>'+(comBotao?'<th></th>':'')+'</tr>';
+  for (var i=0;i<list.length;i++) {
+    var r = list[i], est = espEstadoInfo(r.estado);
+    html += '<tr>';
+    html += '<td style="color:#888">'+(i+1)+'</td>';
+    html += '<td style="text-align:left;font-weight:600">'+escapeHTML(r.nome||'—')+'</td>';
+    html += '<td style="white-space:nowrap">'+(r.tel?'<a href="tel:'+escapeHTML(String(r.tel).replace(/\s/g,''))+'" style="color:#1565c0;font-weight:600;text-decoration:none">'+escapeHTML(r.tel)+'</a>':'—')+'</td>';
+    html += '<td style="white-space:nowrap">'+espDiaLabel(r.dias)+(r.nivelLE?' &middot; '+espNivLabel(r.nivelLE):'')+'</td>';
+    html += '<td style="white-space:nowrap">'+(r.dataLista?fmtDate(r.dataLista):'—')+'</td>';
+    html += '<td style="white-space:nowrap">'+(r.dataContacto?fmtDate(r.dataContacto):'—')+'</td>';
+    html += '<td style="white-space:nowrap;font-weight:700;color:'+est.color+'">'+est.label+'</td>';
+    html += '<td style="text-align:left;font-size:.74rem;color:#555">'+escapeHTML(r.feedback||'')+'</td>';
+    if (comBotao) html += '<td><button class="btn bo bsm" data-elid="'+escapeHTML(r.id)+'">&#9998;</button></td>';
+    html += '</tr>';
+  }
+  html += '</table></div>';
+  return html;
+}
+function exportEspListaPDF() {
+  exportPDFRaw(espListaTitulo(), buildEspListaHTML(false));
 }
 
 // ── Modal da ficha ──
@@ -8534,6 +8710,15 @@ function openEspModal(id) {
   document.getElementById('espCartao').value = r ? (r.cartao||'') : '';
   document.getElementById('espPos').value = r ? (r.pos||'') : '';
   document.getElementById('espDias').value = r ? (r.dias||'') : (espDia && espDia !== '__none' ? espDia : '');
+  var selNv = document.getElementById('espNivelLE');
+  var nvVal = r ? (r.nivelLE||'') : (espNiv && espNiv !== '__none' ? espNiv : '');
+  if (nvVal && selNv.value !== nvVal) {
+    var achou = false;
+    for (var i=0;i<selNv.options.length;i++) if (selNv.options[i].value === nvVal) achou = true;
+    if (!achou) { var o = document.createElement('option'); o.value = nvVal; o.text = espNivLabel(nvVal).replace(/&#\d+;/g,''); selNv.appendChild(o); }
+  }
+  selNv.value = nvVal;
+  document.getElementById('espHorarioTxt').value = r ? espHorarioShort(r.horario) : '';
   document.getElementById('espCat').value = r ? (r.cat||'criancas') : (espCat==='todos' ? 'criancas' : espCat);
   document.getElementById('espDataLista').value = r ? (r.dataLista||'') : todayISO();
   document.getElementById('espPref').value = r ? (r.pref||'') : '';
@@ -8570,6 +8755,7 @@ function saveEspera() {
     cartao: document.getElementById('espCartao').value.trim(),
     pos: document.getElementById('espPos').value.trim(),
     dias: document.getElementById('espDias').value,
+    nivelLE: document.getElementById('espNivelLE').value,
     horario: r0 ? (r0.horario||'') : '',
     cat: document.getElementById('espCat').value,
     dataLista: document.getElementById('espDataLista').value || todayISO(),
@@ -8701,7 +8887,7 @@ function espParseText(txt, defCat) {
           tel: espPickPhone(g('tel')) || espPickPhone(g('tel2')) || espDigits(g('tel')).slice(0,15),
           email: /@/.test(em) ? em : '',
           cartao: g('cartao'), pos: String(g('pos')).replace(/[.,]0+$/,''),
-          horario: hor, dias: espDiasFromHorario(hor),
+          horario: hor, dias: espDiasFromHorario(hor), nivelLE: espNivelLE(hor),
           cat: espCatFromHorario(hor) || espCatFromHorario(g('projeto')) || defCat,
           dataLista: espParseDate(g('dataLista')) || todayISO(),
           pref: '', use: true
@@ -8731,7 +8917,7 @@ function espParseText(txt, defCat) {
       if (mm) tel = espCleanPhone(mm[1]);
     }
     if (!nome && !tel) continue;
-    out.push({nome:nome, tel:tel, email:'', cartao:'', pos:'', horario:'', dias:'', cat:defCat, dataLista:data || todayISO(), pref:resto.join(' ').slice(0,80), use:true});
+    out.push({nome:nome, tel:tel, email:'', cartao:'', pos:'', horario:'', dias:'', nivelLE:'', cat:defCat, dataLista:data || todayISO(), pref:resto.join(' ').slice(0,80), use:true});
   }
   return out;
 }
@@ -8783,6 +8969,7 @@ function espIsRepeat(r, ex) {
 function espMissingFields(e, r) {
   var out = [];
   if (r.dias && e.dias !== r.dias) out.push('dias');
+  if (r.nivelLE && !(e.nivelLE||'')) out.push('nível');
   if ((r.horario||'').trim() && espHorarioShort(e.horario) !== espHorarioShort(r.horario)) out.push('horário');
   if ((r.pos||'').trim() && (e.pos||'') !== (r.pos||'').trim()) out.push('posição');
   if ((r.cartao||'').trim() && !(e.cartao||'').trim()) out.push('nº cartão');
@@ -8886,6 +9073,7 @@ function espImpConfirmar() {
         if (arr[j].id !== r.updId) continue;
         // Só completa o que vem do e@Sport. Contacto, estado, feedback e inscrição ficam intactos.
         if (r.dias) arr[j].dias = r.dias;
+        if (r.nivelLE && !arr[j].nivelLE) arr[j].nivelLE = r.nivelLE;
         if ((r.horario||'').trim()) arr[j].horario = (r.horario||'').trim();
         if ((r.pos||'').trim()) arr[j].pos = (r.pos||'').trim();
         if ((r.cartao||'').trim() && !(arr[j].cartao||'').trim()) arr[j].cartao = (r.cartao||'').trim();
@@ -8902,7 +9090,7 @@ function espImpConfirmar() {
       id: 'esp_' + Date.now() + '_' + i + '_' + Math.random().toString(36).slice(2,6),
       nome: (r.nome||'').trim(), tel: (r.tel||'').trim(),
       email: (r.email||'').trim(), cartao: (r.cartao||'').trim(), pos: (r.pos||'').trim(),
-      horario: (r.horario||'').trim(), dias: r.dias || '',
+      horario: (r.horario||'').trim(), dias: r.dias || '', nivelLE: r.nivelLE || '',
       cat: r.cat || 'criancas',
       dataLista: r.dataLista || todayISO(), pref: (r.pref||'').trim(),
       dataContacto: '', estado: '', feedback: '',
@@ -9035,10 +9223,10 @@ function espRowsForExport(cat) {
   espCat = cat; espSearch = ''; espDia = '';
   var list = collectEspera();
   espCat = savedCat; espSearch = savedSearch; espDia = savedDia;
-  var rows = [['Dias','Horário (e@Sport)','Posição','Nº Cartão','Nome','Telefone','Email','Categoria','Preferência','Em lista desde','Data contacto','Ainda interessado','Feedback','Inscrição (turma)','Data inscrição']];
+  var rows = [['Dias','Nível','Horário (e@Sport)','Posição','Nº Cartão','Nome','Telefone','Email','Categoria','Preferência','Em lista desde','Data contacto','Ainda interessado','Feedback','Inscrição (turma)','Data inscrição']];
   for (var i=0;i<list.length;i++) {
     var r = list[i];
-    rows.push([espPlain(espDiaLabel(r.dias)), espHorarioShort(r.horario), r.pos||String(i+1), r.cartao||'', r.nome||'', r.tel||'', r.email||'', espPlain(espCatLabel(r.cat||'criancas')),
+    rows.push([espPlain(espDiaLabel(r.dias)), espPlain(espNivLabel(r.nivelLE||'')), espHorarioShort(r.horario), r.pos||String(i+1), r.cartao||'', r.nome||'', r.tel||'', r.email||'', espPlain(espCatLabel(r.cat||'criancas')),
                r.pref||'', r.dataLista?fmtDate(r.dataLista):'', r.dataContacto?fmtDate(r.dataContacto):'',
                espPlain(espEstadoInfo(r.estado).label),
                r.feedback||'', espPlain(espTurmaTxt(r)),
@@ -10111,6 +10299,7 @@ function wireWhatsAppButtons() {
   }
   // Load cloud config
   migrateSabEntity();
+  migrateEsperaNivel();
   migrateAdultTransitions();
   getCloudConfig();
   if (cloudURL) {
