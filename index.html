@@ -1787,6 +1787,7 @@ function cloudPull(callback) {
           localStorage.setItem('emf_nvl_overrides', JSON.stringify(NVL_OVERRIDES));
         } catch(e){}
       }
+      migrateEsperaNivel();   // os dados da cloud podem vir sem o nível gravado
       lastSyncTime = Date.now();
       setSyncStatus('🟢 Sincronizado às ' + new Date().toLocaleTimeString('pt-PT'), 'ok');
       if (callback) callback(data);
@@ -8306,6 +8307,13 @@ function espNivelLE(horario) {
   if (m) return 'n' + m[1];
   return '';
 }
+// Lê o nível de um registo. Se ainda não estiver gravado (dados acabados de
+// chegar da cloud, por exemplo), deriva-o na hora a partir do horário.
+function espNivelDe(r) {
+  if (!r) return '';
+  if (r.nivelLE !== undefined && r.nivelLE !== null) return r.nivelLE;
+  return espNivelLE(r.horario);
+}
 function espNivLabel(k) {
   if (k === 'ini') return 'Inicia&#231;&#227;o';
   if (k === '__none') return 'Sem n&#237;vel';
@@ -8326,7 +8334,7 @@ function espNiveisPresentes() {
     if (espCat !== 'todos' && (r.cat||'criancas') !== espCat) continue;
     if (espDia === '__none') { if (r.dias) continue; }
     else if (espDia && (r.dias||'') !== espDia) continue;
-    var nv = r.nivelLE || '';
+    var nv = espNivelDe(r);
     if (nv) set[nv] = (set[nv]||0) + 1; else semNivel++;
   }
   var out = [];
@@ -8437,8 +8445,8 @@ function collectEspera() {
     if (espCat !== 'todos' && (r.cat||'criancas') !== espCat) return false;
     if (espDia === '__none') { if (r.dias) return false; }
     else if (espDia && (r.dias||'') !== espDia) return false;
-    if (espNiv === '__none') { if (r.nivelLE) return false; }
-    else if (espNiv && (r.nivelLE||'') !== espNiv) return false;
+    if (espNiv === '__none') { if (espNivelDe(r)) return false; }
+    else if (espNiv && espNivelDe(r) !== espNiv) return false;
     if (q) {
       var hay = ((r.nome||'') + ' ' + (r.tel||'') + ' ' + (r.pref||'') + ' ' + (r.feedback||'')).toLowerCase();
       if (hay.indexOf(q) < 0) return false;
@@ -8588,7 +8596,7 @@ function buildEspTableHTML(list, withEdit) {
     var id = escapeHTML(r.id);
     html += '<tr>';
     html += '<td style="white-space:nowrap"><span style="font-weight:700;color:#0a3d6b">'+espDiaLabel(r.dias)+'</span>'
-          + (r.nivelLE?'<div style="font-size:.7rem;color:#1565c0;font-weight:600">'+espNivLabel(r.nivelLE)+'</div>':'')
+          + (espNivelDe(r)?'<div style="font-size:.7rem;color:#1565c0;font-weight:600">'+espNivLabel(espNivelDe(r))+'</div>':'')
           + (r.horario?'<div style="font-size:.66rem;color:#aaa">'+escapeHTML(espHorarioShort(r.horario))+'</div>':'')+'</td>';
     html += '<td style="font-weight:700;color:#0a3d6b">'+escapeHTML(r.pos||String(i+1))+'</td>';
     html += '<td style="font-size:.72rem;color:#555">'+escapeHTML(r.cartao||'')+'</td>';
@@ -8665,7 +8673,7 @@ function buildEspListaHTML(comBotao) {
     html += '<td style="color:#888">'+(i+1)+'</td>';
     html += '<td style="text-align:left;font-weight:600">'+escapeHTML(r.nome||'—')+'</td>';
     html += '<td style="white-space:nowrap">'+(r.tel?'<a href="tel:'+escapeHTML(String(r.tel).replace(/\s/g,''))+'" style="color:#1565c0;font-weight:600;text-decoration:none">'+escapeHTML(r.tel)+'</a>':'—')+'</td>';
-    html += '<td style="white-space:nowrap">'+espDiaLabel(r.dias)+(r.nivelLE?' &middot; '+espNivLabel(r.nivelLE):'')+'</td>';
+    html += '<td style="white-space:nowrap">'+espDiaLabel(r.dias)+(espNivelDe(r)?' &middot; '+espNivLabel(espNivelDe(r)):'')+'</td>';
     html += '<td style="white-space:nowrap">'+(r.dataLista?fmtDate(r.dataLista):'—')+'</td>';
     html += '<td style="white-space:nowrap">'+(r.dataContacto?fmtDate(r.dataContacto):'—')+'</td>';
     html += '<td style="white-space:nowrap;font-weight:700;color:'+est.color+'">'+est.label+'</td>';
@@ -8711,7 +8719,7 @@ function openEspModal(id) {
   document.getElementById('espPos').value = r ? (r.pos||'') : '';
   document.getElementById('espDias').value = r ? (r.dias||'') : (espDia && espDia !== '__none' ? espDia : '');
   var selNv = document.getElementById('espNivelLE');
-  var nvVal = r ? (r.nivelLE||'') : (espNiv && espNiv !== '__none' ? espNiv : '');
+  var nvVal = r ? espNivelDe(r) : (espNiv && espNiv !== '__none' ? espNiv : '');
   if (nvVal && selNv.value !== nvVal) {
     var achou = false;
     for (var i=0;i<selNv.options.length;i++) if (selNv.options[i].value === nvVal) achou = true;
@@ -9226,7 +9234,7 @@ function espRowsForExport(cat) {
   var rows = [['Dias','Nível','Horário (e@Sport)','Posição','Nº Cartão','Nome','Telefone','Email','Categoria','Preferência','Em lista desde','Data contacto','Ainda interessado','Feedback','Inscrição (turma)','Data inscrição']];
   for (var i=0;i<list.length;i++) {
     var r = list[i];
-    rows.push([espPlain(espDiaLabel(r.dias)), espPlain(espNivLabel(r.nivelLE||'')), espHorarioShort(r.horario), r.pos||String(i+1), r.cartao||'', r.nome||'', r.tel||'', r.email||'', espPlain(espCatLabel(r.cat||'criancas')),
+    rows.push([espPlain(espDiaLabel(r.dias)), espPlain(espNivLabel(espNivelDe(r))), espHorarioShort(r.horario), r.pos||String(i+1), r.cartao||'', r.nome||'', r.tel||'', r.email||'', espPlain(espCatLabel(r.cat||'criancas')),
                r.pref||'', r.dataLista?fmtDate(r.dataLista):'', r.dataContacto?fmtDate(r.dataContacto):'',
                espPlain(espEstadoInfo(r.estado).label),
                r.feedback||'', espPlain(espTurmaTxt(r)),
