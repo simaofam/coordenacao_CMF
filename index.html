@@ -5978,7 +5978,19 @@ function saveOcupSlot(mon, hora, di, niv, field, val) {
   var k = hora+'|'+di+'|'+niv;
   if (!occ[mon][k]) occ[mon][k] = {max:0, alunos:0};
   occ[mon][k][field] = val;
+  if (!occ.updated) occ.updated = {};
+  occ.updated[mon] = todayISO();   // para saber o que já está refletido no mapa
   commit();
+}
+// Quando é que o mapa deste mês foi atualizado pela última vez.
+// Sem registo (dados anteriores a esta funcionalidade), assume-se o fim do mês.
+function ocupAtualizadoEm(mes) {
+  var occ = getOcupData();
+  if (occ.updated && occ.updated[mes]) return occ.updated[mes];
+  if (!mes) return '';
+  var p = mes.split('-'), y = parseInt(p[0],10), m = parseInt(p[1],10);
+  var ultimo = new Date(y, m, 0).getDate();
+  return mes + '-' + pad2(ultimo);
 }
 
 // Atualiza no ecrã as células que copiam os valores desta, sem redesenhar a tabela
@@ -8404,6 +8416,26 @@ function getEspera() {
   if (!d.espera) d.espera = [];
   return d.espera;
 }
+// Nível da lista de espera (ini/n1/n2...) traduzido para os ids do Mapa de Turmas
+function espNivelNVL(cat, nivelLE) {
+  if (!nivelLE) return null;
+  var alvo = null;
+  if (cat === 'criancas') alvo = (nivelLE === 'ini') ? 'ini' : (/^n(\d)$/.test(nivelLE) ? nivelLE.charAt(1) + 'c' : null);
+  else if (cat === 'adultos') alvo = (/^n(\d)$/.test(nivelLE) ? nivelLE.charAt(1) + 'a' : null);
+  else if (cat === 'bebes') return getBebeNivs();
+  if (!alvo) return null;
+  for (var i=0;i<NVL.length;i++) if (NVL[i].id === alvo) return [alvo];
+  return null;   // esse nível não existe no Mapa de Turmas
+}
+// Índices dos dias da conjugação escolhida
+function espDiasIdx(diaKey) {
+  var defs = ESP_DIAS[espCat] || [];
+  for (var i=0;i<defs.length;i++) if (defs[i].key === diaKey) {
+    var m = {seg_qui:[0,3], ter_sex:[1,4], qua_sab:[2,5], sab:[5], dom:[6]};
+    return m[diaKey] || null;
+  }
+  return null;
+}
 // Níveis do mapa de ocupação que correspondem a cada categoria da lista de espera
 function espCatNivs(cat) {
   if (cat === 'bebes') return getBebeNivs();
@@ -8415,16 +8447,66 @@ function espCatNivs(cat) {
   }
   return null;
 }
-// Vagas no Mapa de Ocupação para a categoria escolhida (mês ativo)
-function espVagasCount(cat) {
-  var nivs = (cat === 'todos') ? null : espCatNivs(cat);
-  if (cat !== 'todos' && (!nivs || !nivs.length)) return null;
+// Vagas no Mapa de Ocupação para o que está filtrado (categoria + dias + nível),
+// descontando quem já ficou inscrito depois da última atualização do mapa.
+function espVagasDetalhe() {
+  var cat = espCat;
+  if (cat === 'todos') return null;
+  var nivs = espNiv && espNiv !== '__none' ? espNivelNVL(cat, espNiv) : espCatNivs(cat);
+  if (!nivs || !nivs.length) return null;
   var mon = ocupMonth;
   if (!mon) { var mm = getOccupMonths(); mon = mm.length ? mm[0] : ''; }
   if (!mon) return null;
-  var list = getVagasList(mon, nivs), t = 0;
-  for (var i=0;i<list.length;i++) if (list[i].max > 0) t += list[i].vagas;
-  return t;
+  var diasIdx = (espDia && espDia !== '__none') ? espDiasIdx(espDia) : null;
+  var list = getVagasList(mon, nivs), bruto = 0;
+  for (var i=0;i<list.length;i++) {
+    var e = list[i];
+    if (!e.max) continue;
+    if (diasIdx) {
+      var bate = false;
+      for (var j=0;j<e.dias.length;j++) if (diasIdx.indexOf(e.dias[j].di) >= 0) { bate = true; break; }
+      if (!bate) continue;
+    }
+    bruto += e.vagas;
+  }
+  var desde = ocupAtualizadoEm(mon);
+  var pend = espInscritosPendentes(nivs, diasIdx, desde);
+  return {mes:mon, bruto:bruto, pendentes:pend, liquido:Math.max(0, bruto - pend), desde:desde};
+}
+// Pessoas da lista de espera já inscritas numa turma destas, mas depois de o mapa
+// ter sido atualizado — logo ainda não estão contadas nos números do mapa.
+function espInscritosPendentes(nivs, diasIdx, desde) {
+  var all = getEspera(), n = 0;
+  for (var i=0;i<all.length;i++) {
+    var r = all[i];
+    if ((r.estado||'') !== 'inscrito' && !r.insHora) continue;
+    var dt = r.dataInscricao || r.dataContacto || '';
+    if (!dt || !desde || dt <= desde) continue;        // já refletido no mapa
+    var niv = r.insNivel || '';
+    var di  = (r.insDia !== '' && r.insDia !== undefined && r.insDia !== null) ? parseInt(r.insDia,10) : null;
+    if (niv) {
+      if (nivs.indexOf(niv) < 0) continue;
+      if (diasIdx && di !== null && diasIdx.indexOf(di) < 0) continue;
+    } else {
+      // sem turma registada: usa o que a pessoa pedia na lista de espera
+      var nl = espNivelNVL(r.cat || 'criancas', espNivelDe(r));
+      if (!nl || !nl.length || nivs.indexOf(nl[0]) < 0) continue;
+      if (diasIdx) {
+        var dd = espDiasIdxDe(r.cat || 'criancas', r.dias || '');
+        if (!dd || dd[0] === undefined || diasIdx.indexOf(dd[0]) < 0) continue;
+      }
+    }
+    n++;
+  }
+  return n;
+}
+function espDiasIdxDe(cat, diaKey) {
+  var m = {seg_qui:[0,3], ter_sex:[1,4], qua_sab:[2,5], sab:[5], dom:[6]};
+  return m[diaKey] || null;
+}
+function espVagasCount(cat) {
+  var d = espVagasDetalhe();
+  return d ? d.liquido : null;
 }
 function espTurmaTxt(r) {
   if (!r.insHora && r.insDia === '' ) return '';
@@ -8562,12 +8644,13 @@ function buildEspSummaryHTML(list) {
     if (e === 'interessado' || e === 'pensar') interessados++;
     if (e === 'inscrito') inscritos++;
   }
-  var card = function(lbl, val, color, tipo) {
+  var card = function(lbl, val, color, tipo, nota) {
     var clic = tipo ? ' data-espcard="'+tipo+'" style="flex:1;min-width:120px;text-align:center;margin:0;padding:.65rem;cursor:pointer;transition:box-shadow .15s" title="Ver a lista"'
                     : ' style="flex:1;min-width:120px;text-align:center;margin:0;padding:.65rem"';
     return '<div class="card"'+clic+'>'
       + '<div style="font-size:.62rem;color:var(--g4);font-weight:700;text-transform:uppercase;letter-spacing:.03em">'+lbl+'</div>'
       + '<div style="font-size:1.5rem;font-weight:700;color:'+color+'">'+val+'</div>'
+      + (nota ? '<div style="font-size:.6rem;color:#8a6d3b">'+nota+'</div>' : '')
       + (tipo ? '<div style="font-size:.6rem;color:#1565c0;font-weight:700;margin-top:.1rem">ver lista &rsaquo;</div>' : '')
       + '</div>';
   };
@@ -8577,12 +8660,33 @@ function buildEspSummaryHTML(list) {
   html += card('Por contactar', porContactar, '#8a94a6', porContactar ? 'contactar' : '');
   html += card('Interessados', interessados, '#2e7d32', interessados ? 'interessados' : '');
   html += card('J&#225; inscritos', inscritos, '#1565c0', inscritos ? 'inscritos' : '');
-  var vg = espVagasCount(espCat);
-  if (vg !== null) html += card('Vagas no mapa', vg, vg>0 ? '#2e7d32' : '#c62828', 'vagas');
+  var det = espVagasDetalhe();
+  var vg = det ? det.liquido : null;
+  if (vg !== null) {
+    var nota = det.pendentes ? (det.bruto + ' no mapa &minus; ' + det.pendentes + ' j&#225; inscrito' + (det.pendentes===1?'':'s')) : '';
+    html += card('Vagas' + (espNiv && espNiv !== '__none' ? ' neste n&#237;vel' : (espDia ? ' nestes dias' : ' no mapa')), vg, vg>0 ? '#2e7d32' : '#c62828', 'vagas', nota);
+  }
   html += '</div>';
-  if (vg !== null && vg > 0 && porContactar + interessados > 0) {
-    html += '<div style="background:#e8f5e9;border-left:4px solid #2e7d32;border-radius:6px;padding:.55rem .85rem;margin-top:.7rem;font-size:.8rem;color:#1a2332">'
-          + '&#127915; H&#225; <strong>'+vg+' vaga'+(vg===1?'':'s')+'</strong> no Mapa de Ocupa&#231;&#227;o para esta categoria e <strong>'+(porContactar+interessados)+'</strong> pessoa'+((porContactar+interessados)===1?'':'s')+' &#224; espera.</div>';
+  if (vg !== null) {
+    var alvo = espPlain(espCatLabel(espCat));
+    if (espDia && espDia !== '__none') alvo += ' · ' + espPlain(espDiaLabel(espDia));
+    if (espNiv && espNiv !== '__none') alvo += ' · ' + espPlain(espNivLabel(espNiv));
+    var pts = det.mes.split('-');
+    var mesLbl = MES_NAMES[parseInt(pts[1],10)-1] + ' ' + pts[0];
+    var aEsperar = porContactar + interessados;
+    if (vg > 0 && aEsperar > 0) {
+      html += '<div style="background:#e8f5e9;border-left:4px solid #2e7d32;border-radius:6px;padding:.55rem .85rem;margin-top:.7rem;font-size:.8rem;color:#1a2332">'
+            + '&#127915; <strong>'+vg+' vaga'+(vg===1?'':'s')+'</strong> em <strong>'+escapeHTML(alvo)+'</strong> e <strong>'+aEsperar+'</strong> pessoa'+(aEsperar===1?'':'s')+' por colocar.';
+    } else if (vg === 0 && aEsperar > 0) {
+      html += '<div style="background:#ffebee;border-left:4px solid #c62828;border-radius:6px;padding:.55rem .85rem;margin-top:.7rem;font-size:.8rem;color:#1a2332">'
+            + '&#128308; Sem vagas em <strong>'+escapeHTML(alvo)+'</strong>, com <strong>'+aEsperar+'</strong> pessoa'+(aEsperar===1?'':'s')+' &#224; espera.';
+    } else {
+      html += '<div style="background:#f5f7fa;border-left:4px solid #8a94a6;border-radius:6px;padding:.55rem .85rem;margin-top:.7rem;font-size:.8rem;color:#1a2332">'
+            + '&#127915; <strong>'+vg+'</strong> vaga'+(vg===1?'':'s')+' em <strong>'+escapeHTML(alvo)+'</strong>.';
+    }
+    html += '<div style="font-size:.73rem;color:#667;margin-top:.3rem">N&#250;meros do mapa de <strong>'+mesLbl+'</strong>'
+          + (det.pendentes ? ', menos <strong>'+det.pendentes+'</strong> '+(det.pendentes===1?'inscri&#231;&#227;o feita':'inscri&#231;&#245;es feitas')+' aqui depois de '+fmtDate(det.desde)+', que o mapa ainda n&#227;o reflete' : '')
+          + '.</div></div>';
   }
   return html;
 }
