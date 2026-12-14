@@ -841,8 +841,8 @@ code{background:rgba(0,0,0,.08);padding:.05rem .35rem;border-radius:3px;font-siz
 <div id="t16" class="tab">
   <div class="ttitle">&#128221; Pedidos de Altera&#231;&#227;o de Hor&#225;rio
     <div class="exp-grp">
-      <button class="exp-btn exp-pdf" onclick="exportPDF('pedidos')">&#128196; PDF</button>
-      <button class="exp-btn exp-xls" onclick="exportXLS('pedidos')">&#128202; Excel</button>
+      <button class="exp-btn exp-pdf" onclick="openPedExportModal('pdf')" data-wa-expr="exportPDF('pedidos')" data-wa-open="openPedExportModal('whatsapp')">&#128196; PDF</button>
+      <button class="exp-btn exp-xls" onclick="openPedExportModal('excel')">&#128202; Excel</button>
     </div>
   </div>
   <div class="subtabs" id="pedSubtabs"></div>
@@ -851,6 +851,39 @@ code{background:rgba(0,0,0,.08);padding:.05rem .35rem;border-radius:3px;font-siz
 </div>
 
 </div>
+</div>
+
+<!-- MODAL PERÍODO DO PDF DOS PEDIDOS -->
+<div class="mo" id="mPedPdf">
+  <div class="md" style="width:min(520px,95vw)">
+    <div class="mh"><h3 id="pedExpTitle">&#128196; PDF dos Pedidos</h3><button class="mc" onclick="closePedPdfModal()">&#215;</button></div>
+    <div class="mb">
+      <div style="font-size:.84rem;color:var(--g7);margin-bottom:.9rem" id="pedExpIntro">Que pedidos quer no PDF? Conta pela <strong>data da decis&#227;o</strong> (coluna Data).</div>
+      <div class="cp" style="display:flex;margin-bottom:.5rem">
+        <input type="radio" name="pedPdfTipo" id="pedPdfTotal" value="total" checked onchange="onPedPdfTipo()">
+        <label for="pedPdfTotal">Todos &mdash; a lista completa</label>
+      </div>
+      <div class="cp" style="display:flex;margin-bottom:.5rem">
+        <input type="radio" name="pedPdfTipo" id="pedPdfMes" value="mes" onchange="onPedPdfTipo()">
+        <label for="pedPdfMes">Do m&#234;s atual <span id="pedPdfMesLbl" style="color:var(--g4)"></span></label>
+      </div>
+      <div class="cp" style="display:flex;margin-bottom:.75rem">
+        <input type="radio" name="pedPdfTipo" id="pedPdfPer" value="periodo" onchange="onPedPdfTipo()">
+        <label for="pedPdfPer">De um per&#237;odo &#224; escolha</label>
+      </div>
+      <div id="pedPdfDatas" style="display:none;padding-left:1.6rem">
+        <div class="fr fc2">
+          <div class="fg"><label>De</label><input type="date" id="pedPdfDe"></div>
+          <div class="fg"><label>At&#233;</label><input type="date" id="pedPdfAte"></div>
+        </div>
+      </div>
+      <div id="pedPdfResumo" style="background:#eef3f9;border-left:4px solid #0a3d6b;border-radius:6px;padding:.55rem .85rem;margin-top:.5rem;font-size:.8rem;color:#1a2332"></div>
+    </div>
+    <div class="mf">
+      <button class="btn bo" onclick="closePedPdfModal()" style="margin-right:.5rem">Cancelar</button>
+      <button class="btn bp" id="pedExpBtn" onclick="gerarPedExport()">&#128196; Gerar PDF</button>
+    </div>
+  </div>
 </div>
 
 <!-- MODAL FICHA DO PEDIDO -->
@@ -3527,7 +3560,11 @@ function exportPDF(what) {
   else if (what === 'grupos') { title = 'Distribuição de Grupos'; body = grpSub==='semanal' ? buildGruposHTMLSemanal() : buildGruposHTML(); }
   else if (what === 'alt') { title = 'Alterações de Horário — ' + getAltRange().label; body = buildAltHTML(); }
   else if (what === 'espera') { title = 'Lista de Espera'; body = buildEsperaHTML(); }
-  else if (what === 'pedidos') { title = 'Pedidos de Alteração de Horário — ' + espPlain(pedVistaLabel()); body = buildPedidosHTML(); }
+  else if (what === 'pedidos') {
+    var perP = pedPeriodoAtivo();
+    title = 'Pedidos de Alteração de Horário — ' + espPlain(pedVistaLabel()) + (perP ? ' · ' + espPlain(perP.label) : '');
+    body = buildPedidosHTML();
+  }
   else if (what === 'mapa' || what === 'academias') {
     // Mapa de Turmas / Academias: A3 horizontal, ajustado a uma página
     if (what === 'academias' && curPool !== 'felgueiras') { alert('As Academias só existem na Piscina de Felgueiras.'); return; }
@@ -10152,14 +10189,115 @@ function pedVistaLabel() {
   if (pedPoolView === 'todas') return 'Todas as piscinas';
   return pedPoolNome(pedPoolAtiva());
 }
+// Período aplicado ao PDF dos pedidos. Fora da exportação fica sempre em 'total'.
+var pedPdfPeriodo = {tipo:'total', de:'', ate:''};
+function pedMesAtualISO() {
+  var d = new Date();
+  var ini = d.getFullYear() + '-' + pad2(d.getMonth()+1) + '-01';
+  var fim = d.getFullYear() + '-' + pad2(d.getMonth()+1) + '-' + pad2(new Date(d.getFullYear(), d.getMonth()+1, 0).getDate());
+  return {de:ini, ate:fim, label: MES_NAMES[d.getMonth()] + ' ' + d.getFullYear()};
+}
+function pedPeriodoAtivo() {
+  if (pedPdfPeriodo.tipo === 'mes') { var m = pedMesAtualISO(); return {de:m.de, ate:m.ate, label:m.label}; }
+  if (pedPdfPeriodo.tipo === 'periodo' && (pedPdfPeriodo.de || pedPdfPeriodo.ate)) {
+    var de = pedPdfPeriodo.de || '0000-01-01', ate = pedPdfPeriodo.ate || '9999-12-31';
+    return {de:de, ate:ate, label: (pedPdfPeriodo.de ? fmtDate(pedPdfPeriodo.de) : 'in&#237;cio') + ' a ' + (pedPdfPeriodo.ate ? fmtDate(pedPdfPeriodo.ate) : 'hoje')};
+  }
+  return null;
+}
+// Divide a lista no que cai no período, no que fica de fora e no que não tem data
+function pedSeparaPorPeriodo(list) {
+  var per = pedPeriodoAtivo();
+  if (!per) return {dentro:list, semData:0, fora:0, per:null};
+  var dentro = [], semData = 0, fora = 0;
+  for (var i=0;i<list.length;i++) {
+    var dt = list[i].dataEstado || '';
+    if (!dt) { semData++; continue; }
+    if (dt >= per.de && dt <= per.ate) dentro.push(list[i]); else fora++;
+  }
+  return {dentro:dentro, semData:semData, fora:fora, per:per};
+}
 function buildPedidosHTML() {
-  var list = collectPedidos();
-  var html = '<div class="sub">' + pedVistaLabel() + ' &mdash; ' + list.length + ' pedido(s)</div>';
-  html += buildPedTableHTML(list, false);
+  var r = pedSeparaPorPeriodo(collectPedidos());
+  var html = '<div class="sub">' + pedVistaLabel()
+           + (r.per ? ' &middot; ' + r.per.label : '')
+           + ' &mdash; ' + r.dentro.length + ' pedido(s)</div>';
+  if (r.per && (r.semData || r.fora)) {
+    html += '<div style="font-size:9pt;color:#666;margin:0 0 6pt">Fora deste per&#237;odo: ' + r.fora + ' pedido(s)'
+         + (r.semData ? ' &middot; sem data de decis&#227;o: ' + r.semData + ' pedido(s)' : '') + '.</div>';
+  }
+  html += buildPedTableHTML(r.dentro, false);
   return html;
 }
+// ── Seletor do período ──
+// Aplica um período só durante uma exportação. Usada também pelo WhatsApp,
+// que volta a correr esta expressão de cada vez que gera o PDF ou o texto.
+function pedComPeriodo(tipo, de, ate) {
+  var g = pedPdfPeriodo;
+  pedPdfPeriodo = {tipo:tipo, de:de||'', ate:ate||''};
+  try { exportPDF('pedidos'); } finally { pedPdfPeriodo = g; }
+}
+var pedExpDestino = 'pdf';
+var PED_EXP_DEFS = {
+  pdf:      {titulo:'&#128196; PDF dos Pedidos',      intro:'PDF',    btn:'&#128196; Gerar PDF'},
+  excel:    {titulo:'&#128202; Excel dos Pedidos',    intro:'Excel',  btn:'&#128202; Gerar Excel'},
+  whatsapp: {titulo:'&#128242; Enviar Pedidos por WhatsApp', intro:'envio', btn:'&#128242; Continuar'}
+};
+function openPedExportModal(destino) {
+  pedExpDestino = destino || 'pdf';
+  var d = PED_EXP_DEFS[pedExpDestino] || PED_EXP_DEFS.pdf;
+  document.getElementById('pedExpTitle').innerHTML = d.titulo;
+  document.getElementById('pedExpIntro').innerHTML = 'Que pedidos quer no ' + d.intro + '? Conta pela <strong>data da decis&#227;o</strong> (coluna Data).';
+  document.getElementById('pedExpBtn').innerHTML = d.btn;
+  openPedPdfModal();
+}
+function openPedPdfModal() {
+  var m = pedMesAtualISO();
+  document.getElementById('pedPdfMesLbl').innerHTML = '(' + m.label + ')';
+  document.getElementById('pedPdfTotal').checked = true;
+  document.getElementById('pedPdfDe').value = m.de;
+  document.getElementById('pedPdfAte').value = todayISO();
+  onPedPdfTipo();
+  document.getElementById('mPedPdf').classList.add('open');
+}
+function closePedPdfModal() { document.getElementById('mPedPdf').classList.remove('open'); }
+function pedPdfTipoEscolhido() {
+  var rs = document.getElementsByName('pedPdfTipo');
+  for (var i=0;i<rs.length;i++) if (rs[i].checked) return rs[i].value;
+  return 'total';
+}
+function onPedPdfTipo() {
+  var tipo = pedPdfTipoEscolhido();
+  document.getElementById('pedPdfDatas').style.display = (tipo === 'periodo') ? '' : 'none';
+  // pré-visualização da contagem
+  var guardado = {tipo:pedPdfPeriodo.tipo, de:pedPdfPeriodo.de, ate:pedPdfPeriodo.ate};
+  pedPdfPeriodo = {tipo:tipo, de:document.getElementById('pedPdfDe').value, ate:document.getElementById('pedPdfAte').value};
+  var r = pedSeparaPorPeriodo(collectPedidos());
+  pedPdfPeriodo = guardado;
+  var txt = '<strong>' + r.dentro.length + '</strong> pedido(s) no PDF';
+  if (r.per) txt += ' &mdash; ' + r.per.label;
+  if (r.per && r.semData) txt += '<div style="font-size:.74rem;color:#666;margin-top:.25rem">' + r.semData + ' pedido(s) sem data de decis&#227;o ficam de fora.</div>';
+  document.getElementById('pedPdfResumo').innerHTML = txt;
+}
+function pedDataSegura(v) { return /^\d{4}-\d{2}-\d{2}$/.test(v||'') ? v : ''; }
+function gerarPedExport() {
+  var tipo = pedPdfTipoEscolhido();
+  var de  = pedDataSegura(document.getElementById('pedPdfDe').value);
+  var ate = pedDataSegura(document.getElementById('pedPdfAte').value);
+  closePedPdfModal();
+  if (pedExpDestino === 'whatsapp') {
+    // o período fica dentro da própria expressão, para o WhatsApp o reaplicar
+    openWAFromExpr("pedComPeriodo('"+tipo+"','"+de+"','"+ate+"')");
+    return;
+  }
+  pedPdfPeriodo = {tipo:tipo, de:de, ate:ate};
+  try {
+    if (pedExpDestino === 'excel') exportPedidosExcel();
+    else exportPDF('pedidos');
+  } finally { pedPdfPeriodo = {tipo:'total', de:'', ate:''}; }
+}
 function pedRowsForExport() {
-  var list = collectPedidos(), mes = pedMesAtivo();
+  var list = pedSeparaPorPeriodo(collectPedidos()).dentro, mes = pedMesAtivo();
   var rows = [['Piscina','Nº Utente','Nome','Telefone','Nível','Turma atual','Pretende','Vagas','Estado','Data','Observações','Por confirmar']];
   for (var i=0;i<list.length;i++) {
     var r = list[i], ops = r.opcoes || [], ot = [], vt = [];
@@ -10181,7 +10319,9 @@ function exportPedidosExcel() {
   if (typeof XLSX === 'undefined') { alert('Biblioteca Excel ainda a carregar. Tenta outra vez daqui a alguns segundos.'); return; }
   var wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(pedRowsForExport()), 'Pedidos');
-  XLSX.writeFile(wb, exportFileBase() + '_pedidos_alteracao.xlsx');
+  var per = pedPeriodoAtivo();
+  var suf = per ? ('_' + espPlain(per.label).replace(/[^A-Za-z0-9]+/g,'_').replace(/_+$/,'')) : '';
+  XLSX.writeFile(wb, exportFileBase() + '_pedidos_alteracao' + suf + '.xlsx');
 }
 
 // ═══ ENVIAR POR WHATSAPP ═══
@@ -10373,14 +10513,15 @@ function wireWhatsAppButtons() {
     var b = pdfs[i];
     var grp = b.parentNode;
     if (!grp || grp.getAttribute('data-wa') === '1') continue;
-    var expr = b.getAttribute('onclick');
+    var expr = b.getAttribute('data-wa-expr') || b.getAttribute('onclick');
     if (!expr) continue;
     grp.setAttribute('data-wa','1');
     var wa = document.createElement('button');
     wa.className = 'exp-btn exp-wa';
     wa.style.cssText = 'background:#25D366;color:#fff';
     wa.innerHTML = '&#128242; WhatsApp';
-    (function(e){ wa.onclick = function(){ openWAFromExpr(e); }; })(expr);
+    var abrir = b.getAttribute('data-wa-open');
+    (function(e, ab){ wa.onclick = ab ? function(){ (new Function(ab))(); } : function(){ openWAFromExpr(e); }; })(expr, abrir);
     grp.appendChild(wa);
   }
   var bp = document.getElementById('waBtnPdf'); if (bp) bp.onclick = waEnviarPDF;
