@@ -858,6 +858,10 @@ code{background:rgba(0,0,0,.08);padding:.05rem .35rem;border-radius:3px;font-siz
   <div class="md" style="width:min(520px,95vw)">
     <div class="mh"><h3 id="pedExpTitle">&#128196; PDF dos Pedidos</h3><button class="mc" onclick="closePedPdfModal()">&#215;</button></div>
     <div class="mb">
+      <div class="fg" style="margin-bottom:1rem">
+        <label>Estado dos pedidos</label>
+        <select id="pedExpEstado" onchange="onPedPdfTipo()"></select>
+      </div>
       <div style="font-size:.84rem;color:var(--g7);margin-bottom:.9rem" id="pedExpIntro">Que pedidos quer no PDF? Conta pela <strong>data da decis&#227;o</strong> (coluna Data).</div>
       <div class="cp" style="display:flex;margin-bottom:.5rem">
         <input type="radio" name="pedPdfTipo" id="pedPdfTotal" value="total" checked onchange="onPedPdfTipo()">
@@ -3561,8 +3565,9 @@ function exportPDF(what) {
   else if (what === 'alt') { title = 'Alterações de Horário — ' + getAltRange().label; body = buildAltHTML(); }
   else if (what === 'espera') { title = 'Lista de Espera'; body = buildEsperaHTML(); }
   else if (what === 'pedidos') {
-    var perP = pedPeriodoAtivo();
-    title = 'Pedidos de Alteração de Horário — ' + espPlain(pedVistaLabel()) + (perP ? ' · ' + espPlain(perP.label) : '');
+    var perP = pedPeriodoAtivo(), estP = pedEstadoLabelAtivo();
+    title = 'Pedidos de Alteração de Horário — ' + espPlain(pedVistaLabel())
+          + (estP ? ' · ' + estP : '') + (perP ? ' · ' + espPlain(perP.label) : '');
     body = buildPedidosHTML();
   }
   else if (what === 'mapa' || what === 'academias') {
@@ -9364,7 +9369,10 @@ function buildEsperaHTML() {
 // Converte entidades HTML em texto simples (para Excel)
 function espPlain(s) {
   return String(s==null?'':s)
-    .replace(/&#(\d+);/g, function(m,d){ return String.fromCharCode(parseInt(d,10)); })
+    .replace(/&#(\d+);/g, function(m,d){
+      var c = parseInt(d,10);
+      return String.fromCodePoint ? String.fromCodePoint(c) : String.fromCharCode(c);
+    })
     .replace(/&middot;/g,'\u00b7').replace(/&nbsp;/g,' ').replace(/&amp;/g,'&').trim();
 }
 function espRowsForExport(cat) {
@@ -9446,6 +9454,13 @@ var PED_NIV_ALERTA = [
   {id:'1a', grafias:['n1','n 1','n1º','n.1','n. 1','nat1','nat.1º','nat 1']},
   {id:'2a', grafias:['n2','n 2','n2º','n.2','n. 2','nat2','nat 2']}
 ];
+// Sem os ícones: serve para títulos de PDF e nomes de ficheiro
+function pedFiltroLabel(k) {
+  for (var i=0;i<PED_FILTROS.length;i++) if (PED_FILTROS[i].k === k) {
+    return espPlain(PED_FILTROS[i].lb.replace(/^(?:&#\d+;\s*)+/, ''));
+  }
+  return '';
+}
 function pedEstadoInfo(k) {
   for (var i=0;i<PED_ESTADOS.length;i++) if (PED_ESTADOS[i].k === (k||'')) return PED_ESTADOS[i];
   return PED_ESTADOS[0];
@@ -10217,9 +10232,14 @@ function pedSeparaPorPeriodo(list) {
   }
   return {dentro:dentro, semData:semData, fora:fora, per:per};
 }
+function pedEstadoLabelAtivo() {
+  return (pedFiltro === 'todos') ? '' : pedFiltroLabel(pedFiltro);
+}
 function buildPedidosHTML() {
   var r = pedSeparaPorPeriodo(collectPedidos());
+  var est = pedEstadoLabelAtivo();
   var html = '<div class="sub">' + pedVistaLabel()
+           + (est ? ' &middot; ' + escapeHTML(est) : '')
            + (r.per ? ' &middot; ' + r.per.label : '')
            + ' &mdash; ' + r.dentro.length + ' pedido(s)</div>';
   if (r.per && (r.semData || r.fora)) {
@@ -10232,10 +10252,11 @@ function buildPedidosHTML() {
 // ── Seletor do período ──
 // Aplica um período só durante uma exportação. Usada também pelo WhatsApp,
 // que volta a correr esta expressão de cada vez que gera o PDF ou o texto.
-function pedComPeriodo(tipo, de, ate) {
-  var g = pedPdfPeriodo;
+function pedComPeriodo(tipo, de, ate, filtro) {
+  var gp = pedPdfPeriodo, gf = pedFiltro;
   pedPdfPeriodo = {tipo:tipo, de:de||'', ate:ate||''};
-  try { exportPDF('pedidos'); } finally { pedPdfPeriodo = g; }
+  if (filtro !== '__manter') pedFiltro = filtro;
+  try { exportPDF('pedidos'); } finally { pedPdfPeriodo = gp; pedFiltro = gf; }
 }
 var pedExpDestino = 'pdf';
 var PED_EXP_DEFS = {
@@ -10253,6 +10274,20 @@ function openPedExportModal(destino) {
 }
 function openPedPdfModal() {
   var m = pedMesAtualISO();
+  var selE = document.getElementById('pedExpEstado');
+  var oe = '';
+  for (var i=0;i<PED_FILTROS.length;i++) {
+    var n = 0, all = pedidosDaVista();
+    for (var j=0;j<all.length;j++) {
+      if (PED_FILTROS[i].k === 'todos') n++;
+      else if (PED_FILTROS[i].k === 'alerta') { if (all[j].alerta) n++; }
+      else if ((all[j].estado||'') === PED_FILTROS[i].k) n++;
+    }
+    oe += '<option value="'+PED_FILTROS[i].k+'"'+(PED_FILTROS[i].k===pedFiltro?' selected':'')+'>'
+       +  PED_FILTROS[i].lb + ' (' + n + ')</option>';
+  }
+  selE.innerHTML = oe;
+  selE.value = pedFiltro;
   document.getElementById('pedPdfMesLbl').innerHTML = '(' + m.label + ')';
   document.getElementById('pedPdfTotal').checked = true;
   document.getElementById('pedPdfDe').value = m.de;
@@ -10271,10 +10306,14 @@ function onPedPdfTipo() {
   document.getElementById('pedPdfDatas').style.display = (tipo === 'periodo') ? '' : 'none';
   // pré-visualização da contagem
   var guardado = {tipo:pedPdfPeriodo.tipo, de:pedPdfPeriodo.de, ate:pedPdfPeriodo.ate};
+  var gf = pedFiltro;
   pedPdfPeriodo = {tipo:tipo, de:document.getElementById('pedPdfDe').value, ate:document.getElementById('pedPdfAte').value};
+  pedFiltro = document.getElementById('pedExpEstado').value;
   var r = pedSeparaPorPeriodo(collectPedidos());
-  pedPdfPeriodo = guardado;
-  var txt = '<strong>' + r.dentro.length + '</strong> pedido(s) no PDF';
+  var estLbl = (pedFiltro === 'todos') ? '' : pedFiltroLabel(pedFiltro);
+  pedPdfPeriodo = guardado; pedFiltro = gf;
+  var txt = '<strong>' + r.dentro.length + '</strong> pedido(s)';
+  if (estLbl) txt += ' &mdash; ' + escapeHTML(estLbl);
   if (r.per) txt += ' &mdash; ' + r.per.label;
   if (r.per && r.semData) txt += '<div style="font-size:.74rem;color:#666;margin-top:.25rem">' + r.semData + ' pedido(s) sem data de decis&#227;o ficam de fora.</div>';
   document.getElementById('pedPdfResumo').innerHTML = txt;
@@ -10284,17 +10323,21 @@ function gerarPedExport() {
   var tipo = pedPdfTipoEscolhido();
   var de  = pedDataSegura(document.getElementById('pedPdfDe').value);
   var ate = pedDataSegura(document.getElementById('pedPdfAte').value);
+  var est = document.getElementById('pedExpEstado').value;
+  if (!/^[a-z]*$/.test(est)) est = 'todos';
   closePedPdfModal();
   if (pedExpDestino === 'whatsapp') {
-    // o período fica dentro da própria expressão, para o WhatsApp o reaplicar
-    openWAFromExpr("pedComPeriodo('"+tipo+"','"+de+"','"+ate+"')");
+    // período e estado ficam dentro da expressão, para o WhatsApp os reaplicar
+    openWAFromExpr("pedComPeriodo('"+tipo+"','"+de+"','"+ate+"','"+est+"')");
     return;
   }
+  var gf = pedFiltro;
   pedPdfPeriodo = {tipo:tipo, de:de, ate:ate};
+  pedFiltro = est;
   try {
     if (pedExpDestino === 'excel') exportPedidosExcel();
     else exportPDF('pedidos');
-  } finally { pedPdfPeriodo = {tipo:'total', de:'', ate:''}; }
+  } finally { pedPdfPeriodo = {tipo:'total', de:'', ate:''}; pedFiltro = gf; }
 }
 function pedRowsForExport() {
   var list = pedSeparaPorPeriodo(collectPedidos()).dentro, mes = pedMesAtivo();
@@ -10319,8 +10362,12 @@ function exportPedidosExcel() {
   if (typeof XLSX === 'undefined') { alert('Biblioteca Excel ainda a carregar. Tenta outra vez daqui a alguns segundos.'); return; }
   var wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(pedRowsForExport()), 'Pedidos');
-  var per = pedPeriodoAtivo();
-  var suf = per ? ('_' + espPlain(per.label).replace(/[^A-Za-z0-9]+/g,'_').replace(/_+$/,'')) : '';
+  var per = pedPeriodoAtivo(), estN = pedEstadoLabelAtivo();
+  var limpa = function(s){ return s.replace(/[^A-Za-z0-9]+/g,'_').replace(/^_+|_+$/g,''); };
+  var partes = [];
+  if (estN) partes.push(limpa(estN));
+  if (per)  partes.push(limpa(espPlain(per.label)));
+  var suf = partes.length ? '_' + partes.join('_') : '';
   XLSX.writeFile(wb, exportFileBase() + '_pedidos_alteracao' + suf + '.xlsx');
 }
 
