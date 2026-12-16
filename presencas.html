@@ -771,6 +771,50 @@ var CONTEUDOS = {
   'hid':null
 };
 
+
+/* ═══ diálogos na página (substituem prompt/alert nativos, que os browsers integrados não mostram) ═══ */
+(function(){
+  var st=document.createElement('style');
+  st.textContent='.uiDlgOv{position:fixed;inset:0;background:rgba(10,25,50,.55);display:flex;align-items:center;justify-content:center;z-index:99999;padding:16px;}'+
+    '.uiDlg{background:#fff;border-radius:16px;max-width:380px;width:100%;padding:20px;box-shadow:0 10px 40px rgba(0,0,0,.3);font-family:inherit;}'+
+    '.uiDlgMsg{font-size:.95rem;color:#1a2b49;white-space:pre-line;margin-bottom:12px;font-weight:600;}'+
+    '.uiDlgIn{width:100%;box-sizing:border-box;padding:12px;border:2px solid #cfd8e3;border-radius:10px;font-size:1.1rem;font-family:inherit;}'+
+    '.uiDlgIn:focus{outline:none;border-color:#1e88e5;}'+
+    '.uiDlgBtns{display:flex;gap:8px;justify-content:flex-end;margin-top:14px;}'+
+    '.uiDlgBtns button{padding:10px 18px;border-radius:10px;border:none;font-weight:800;font-family:inherit;font-size:.95rem;cursor:pointer;}'+
+    '.uiDlgOk{background:#1e88e5;color:#fff;}.uiDlgCancel{background:#eef2f7;color:#1a2b49;}';
+  document.head.appendChild(st);
+})();
+function uiDialog(o){
+  return new Promise(function(resolve){
+    var ov=document.createElement('div'); ov.className='uiDlgOv';
+    var box=document.createElement('div'); box.className='uiDlg'; box.setAttribute('role','dialog'); box.setAttribute('aria-modal','true');
+    var msg=document.createElement('div'); msg.className='uiDlgMsg'; msg.textContent=o.msg||''; box.appendChild(msg);
+    var inp=null;
+    if(o.input){
+      inp=document.createElement('input'); inp.className='uiDlgIn';
+      if(o.password){ inp.type='password'; inp.setAttribute('inputmode','numeric'); inp.setAttribute('autocomplete','off'); inp.setAttribute('aria-label','PIN'); }
+      else { inp.type='text'; inp.setAttribute('aria-label',o.msg||'Resposta'); }
+      inp.value=(o.value==null?'':String(o.value));
+      box.appendChild(inp);
+    }
+    var btns=document.createElement('div'); btns.className='uiDlgBtns';
+    var bc=null;
+    if(o.input){ bc=document.createElement('button'); bc.type='button'; bc.className='uiDlgCancel'; bc.textContent='Cancelar'; btns.appendChild(bc); }
+    var bo=document.createElement('button'); bo.type='button'; bo.className='uiDlgOk'; bo.textContent='OK'; btns.appendChild(bo);
+    box.appendChild(btns); ov.appendChild(box); document.body.appendChild(ov);
+    var done=false;
+    function close(val){ if(done) return; done=true; document.removeEventListener('keydown',onKey,true); if(ov.parentNode) ov.parentNode.removeChild(ov); resolve(val); }
+    function onKey(e){ if(e.key==='Enter'){ e.preventDefault(); close(o.input?inp.value:true); } else if(e.key==='Escape'){ e.preventDefault(); close(o.input?null:true); } }
+    document.addEventListener('keydown',onKey,true);
+    bo.onclick=function(){ close(o.input?inp.value:true); };
+    if(bc) bc.onclick=function(){ close(null); };
+    setTimeout(function(){ (inp||bo).focus(); }, 30);
+  });
+}
+function uiPrompt(msg,def,isPin){ return uiDialog({msg:msg,input:true,value:def,password:!!isPin}); }
+function uiAlert(msg){ return uiDialog({msg:String(msg)}); }
+
 /* ═══ util ═══ */
 function $(id){ return document.getElementById(id); }
 function slug(s){ return (s||'').toString().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]+/g,'_').replace(/^_|_$/g,''); }
@@ -976,12 +1020,12 @@ function fillProfs(){
 
 /* ═══════════ ADMIN ═══════════ */
 function openAdmin(){
-  var pin = prompt('PIN de administrador'+(cfg.adminPin?':':' (ainda não definido — escolhe um agora):'));
+  uiPrompt('PIN de administrador'+(cfg.adminPin?':':' (ainda não definido — escolhe um agora):'),'',true).then(function(pin){
   if(pin==null) return;
   if(cfg.adminPin){
-    if(hashPin(pin)!==cfg.adminPin){ alert('PIN incorreto.'); return; }
+    if(hashPin(pin)!==cfg.adminPin){ uiAlert('PIN incorreto.'); return; }
   } else {
-    if(!/^\d{4,6}$/.test(pin)){ alert('Escolhe um PIN de 4 a 6 dígitos.'); return; }
+    if(!/^\d{4,6}$/.test(pin)){ uiAlert('Escolhe um PIN de 4 a 6 dígitos.'); return; }
     cfg.adminPin=hashPin(pin); saveCfg();
   }
   $('eximOverlay').classList.add('hidden');
@@ -999,6 +1043,7 @@ function openAdmin(){
   $('viewAdmin').classList.remove('hidden');
   renderPools(); $('inRadius').value=cfg.radius; $('inCloud').value=CLOUD||'';
   $('recDate').value=todayStr(); renderRecs(); renderPins();
+});
 }
 function saveCfg(){ return fbPut('emn_presencas_cfg', cfg); }
 
@@ -1053,22 +1098,23 @@ function renderPools(){
   $('poolList').querySelectorAll('[data-man]').forEach(function(b){ b.onclick=function(){ manualCoords(b.getAttribute('data-man')); }; });
 }
 function captureHere(id){
-  if(!navigator.geolocation){ alert('GPS indisponível.'); return; }
+  if(!navigator.geolocation){ uiAlert('GPS indisponível.'); return; }
   var b=event&&event.target; if(b) b.textContent='…';
   navigator.geolocation.getCurrentPosition(function(pos){
     cfg.pools[id]={lat:pos.coords.latitude,lng:pos.coords.longitude,acc:pos.coords.accuracy};
-    saveCfg().then(function(){ renderPools(); alert('Coordenadas de '+poolName(id)+' guardadas (precisão ±'+Math.round(pos.coords.accuracy)+' m).'); });
-  }, function(){ alert('Não foi possível obter a localização.'); renderPools(); }, {enableHighAccuracy:true,timeout:15000,maximumAge:0});
+    saveCfg().then(function(){ renderPools(); uiAlert('Coordenadas de '+poolName(id)+' guardadas (precisão ±'+Math.round(pos.coords.accuracy)+' m).'); });
+  }, function(){ uiAlert('Não foi possível obter a localização.'); renderPools(); }, {enableHighAccuracy:true,timeout:15000,maximumAge:0});
 }
 function manualCoords(id){
   var cur=cfg.pools[id]||{};
-  var v=prompt('Coordenadas de '+poolName(id)+'\nCola do Google Maps no formato: latitude, longitude', (cur.lat!=null?cur.lat+', '+cur.lng:''));
+  uiPrompt('Coordenadas de '+poolName(id)+'\nCola do Google Maps no formato: latitude, longitude', (cur.lat!=null?cur.lat+', '+cur.lng:'')).then(function(v){
   if(v==null) return;
   var m=v.split(',');
   var lat=parseFloat(m[0]), lng=parseFloat(m[1]);
-  if(isNaN(lat)||isNaN(lng)){ alert('Formato inválido.'); return; }
+  if(isNaN(lat)||isNaN(lng)){ uiAlert('Formato inválido.'); return; }
   cfg.pools[id]={lat:lat,lng:lng,acc:null};
   saveCfg().then(renderPools);
+});
 }
 function renderRecs(){
   var date=$('recDate').value||todayStr();
@@ -1126,8 +1172,8 @@ function openRecForm(rec){
 }
 function saveRecForm(){
   var pool=$('rfPool').value, pk=$('rfProf').value, date=$('rfDate').value, tin=$('rfIn').value, tout=$('rfOut').value;
-  if(!pk){ alert('Escolhe o professor.'); return; }
-  if(!date || !tin){ alert('Data e hora de entrada são obrigatórias.'); return; }
+  if(!pk){ uiAlert('Escolhe o professor.'); return; }
+  if(!date || !tin){ uiAlert('Data e hora de entrada são obrigatórias.'); return; }
   var prof=professors.filter(function(p){return p.key===pk;})[0];
   var nome=prof?prof.nome:pk;
   var id = editingRef ? editingRef.id : ('r'+Date.now()+'_'+Math.floor(Math.random()*1000));
@@ -1140,17 +1186,17 @@ function saveRecForm(){
       return fetch(CLOUD+'/emn_presencas/'+editingRef.pool+'/'+editingRef.date+'/'+editingRef.id+'.json',{method:'DELETE'});
     }
   }).then(function(){ $('recForm').classList.add('hidden'); editingRef=null; renderRecs(); })
-  .catch(function(e){ alert('Erro ao guardar: '+e.message); });
+  .catch(function(e){ uiAlert('Erro ao guardar: '+e.message); });
 }
 function deleteRec(pool,date,id,nome){
   if(!confirm('Eliminar a presença de '+nome+'?\nEsta ação não pode ser anulada.')) return;
   fetch(CLOUD+'/emn_presencas/'+pool+'/'+date+'/'+id+'.json',{method:'DELETE'})
     .then(function(r){ if(!r.ok) throw new Error('HTTP '+r.status); renderRecs(); })
-    .catch(function(e){ alert('Erro ao eliminar: '+e.message); });
+    .catch(function(e){ uiAlert('Erro ao eliminar: '+e.message); });
 }
 function exportCsv(){
   var all=window.__recs||[], date=window.__recDate||todayStr();
-  if(!all.length){ alert('Sem registos para exportar.'); return; }
+  if(!all.length){ uiAlert('Sem registos para exportar.'); return; }
   var rows=[['Data','Piscina','Professor','Entrada','Saida','Duracao','Dist.Entrada(m)','Dist.Saida(m)']];
   all.forEach(function(r){
     var dur='';
@@ -1226,16 +1272,16 @@ function openProfForm(key){
 function hideProfForm(){ $('profForm').classList.add('hidden'); profEditKey=null; }
 function saveProfForm(){
   var nome=$('profFormNome').value.trim();
-  if(!nome){ alert('Indica o nome.'); return; }
+  if(!nome){ uiAlert('Indica o nome.'); return; }
   if(profEditKey){
     extraProfsData[profEditKey]=extraProfsData[profEditKey]||{};
     extraProfsData[profEditKey].nome=nome;
   } else {
     var key=slug(nome);
-    if(professorsAll.some(function(p){return p.key===key;})){ alert('Já existe um professor com um nome muito parecido.'); return; }
+    if(professorsAll.some(function(p){return p.key===key;})){ uiAlert('Já existe um professor com um nome muito parecido.'); return; }
     extraProfsData[key]={nome:nome, ativo:true};
   }
-  saveExtraProfs().then(function(){ rebuildProfessors(); hideProfForm(); renderProfList(); }).catch(function(e){ alert('Erro ao guardar: '+e.message); });
+  saveExtraProfs().then(function(){ rebuildProfessors(); hideProfForm(); renderProfList(); }).catch(function(e){ uiAlert('Erro ao guardar: '+e.message); });
 }
 function toggleProfAtivo(key){
   var p=professorsAll.filter(function(x){return x.key===key;})[0]; if(!p) return;
@@ -1243,13 +1289,13 @@ function toggleProfAtivo(key){
   extraProfsData[key]=extraProfsData[key]||{};
   extraProfsData[key].ativo=novo;
   if(novo===true && p.source==='app' && !extraProfsData[key].nome){ delete extraProfsData[key]; }
-  saveExtraProfs().then(function(){ rebuildProfessors(); renderProfList(); }).catch(function(e){ alert('Erro: '+e.message); });
+  saveExtraProfs().then(function(){ rebuildProfessors(); renderProfList(); }).catch(function(e){ uiAlert('Erro: '+e.message); });
 }
 function deleteExtraProf(key){
   var p=professorsAll.filter(function(x){return x.key===key;})[0];
   if(!confirm('Eliminar "'+(p?p.nome:key)+'" da lista?\nOs planos e exercícios já criados por este professor mantêm o nome guardado — só deixa de aparecer para seleção futura.')) return;
   delete extraProfsData[key];
-  saveExtraProfs().then(function(){ rebuildProfessors(); renderProfList(); }).catch(function(e){ alert('Erro ao eliminar: '+e.message); });
+  saveExtraProfs().then(function(){ rebuildProfessors(); renderProfList(); }).catch(function(e){ uiAlert('Erro ao eliminar: '+e.message); });
 }
 
 /* ═══════════ PLANOS DE AULA ═══════════ */
@@ -1311,30 +1357,33 @@ function renderPastaTools(){
 }
 function togglePastaEdit(){
   if(pastaEditMode){ pastaEditMode=false; selMode=false; selected={}; renderPastaTools(); renderPlanoList(); return; }
-  var pin=prompt('PIN da coordenação para organizar pastas:');
+  uiPrompt('PIN da coordenação para organizar pastas:','',true).then(function(pin){
   if(pin==null) return;
-  if(!cfg.adminPin){ alert('Ainda não foi definido um PIN de administrador. Define-o em Administração › Definições.'); return; }
-  if(hashPin(pin)!==cfg.adminPin){ alert('PIN incorreto.'); return; }
+  if(!cfg.adminPin){ uiAlert('Ainda não foi definido um PIN de administrador. Define-o em Administração › Definições.'); return; }
+  if(hashPin(pin)!==cfg.adminPin){ uiAlert('PIN incorreto.'); return; }
   pastaEditMode=true;
   renderPastaTools(); renderPlanoList();
+});
 }
 function novaPasta(){
-  var nome=prompt('Nome da nova pasta:');
+  uiPrompt('Nome da nova pasta:','').then(function(nome){
   if(nome==null || !nome.trim()) return;
   var id='p'+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
   pastas[id]={nome:nome.trim(), criadoEm:new Date().toISOString()};
-  savePastas().then(function(){ pastaFilter=id; renderPastaTools(); renderPlanoList(); }).catch(function(err){ alert('Erro: '+err.message); });
+  savePastas().then(function(){ pastaFilter=id; renderPastaTools(); renderPlanoList(); }).catch(function(err){ uiAlert('Erro: '+err.message); });
+});
 }
 function renomearPastaAtual(){
-  if(pastaFilter==='todas'||pastaFilter==='sem'){ alert('Seleciona primeiro uma pasta (nos botões acima) para renomear.'); return; }
+  if(pastaFilter==='todas'||pastaFilter==='sem'){ uiAlert('Seleciona primeiro uma pasta (nos botões acima) para renomear.'); return; }
   var atual=pastas[pastaFilter]; if(!atual) return;
-  var nome=prompt('Novo nome da pasta:', atual.nome);
+  uiPrompt('Novo nome da pasta:', atual.nome).then(function(nome){
   if(nome==null || !nome.trim()) return;
   atual.nome=nome.trim();
-  savePastas().then(function(){ renderPastaTools(); renderPlanoList(); }).catch(function(err){ alert('Erro: '+err.message); });
+  savePastas().then(function(){ renderPastaTools(); renderPlanoList(); }).catch(function(err){ uiAlert('Erro: '+err.message); });
+});
 }
 function eliminarPastaAtual(){
-  if(pastaFilter==='todas'||pastaFilter==='sem'){ alert('Seleciona primeiro uma pasta (nos botões acima) para eliminar.'); return; }
+  if(pastaFilter==='todas'||pastaFilter==='sem'){ uiAlert('Seleciona primeiro uma pasta (nos botões acima) para eliminar.'); return; }
   var id=pastaFilter;
   if(!confirm('Eliminar a pasta "'+esc(pastaNome(id))+'"? Os planos dentro dela passam a "Sem pasta".')) return;
   var afetados=planos.filter(function(p){ return p.pastaId===id; });
@@ -1345,7 +1394,7 @@ function eliminarPastaAtual(){
     afetados.forEach(function(p){ p.pastaId=null; });
     pastaFilter='todas';
     renderPastaTools(); renderPlanoList();
-  }).catch(function(err){ alert('Erro: '+err.message); });
+  }).catch(function(err){ uiAlert('Erro: '+err.message); });
 }
 function toggleSelMode(){
   selMode=!selMode; selected={};
@@ -1368,15 +1417,15 @@ function updateSelBar(){
 }
 function moverSelecionados(){
   var target=$('selMoveTarget').value;
-  if(!target){ alert('Escolhe uma pasta de destino.'); return; }
+  if(!target){ uiAlert('Escolhe uma pasta de destino.'); return; }
   var keys=Object.keys(selected);
-  if(!keys.length){ alert('Seleciona pelo menos um plano.'); return; }
+  if(!keys.length){ uiAlert('Seleciona pelo menos um plano.'); return; }
   var val = target==='__sem__' ? null : target;
   Promise.all(keys.map(function(k){ return fbPut('emn_planos/'+k+'/pastaId', val); })).then(function(){
     planos.forEach(function(p){ if(selected[p._key]) p.pastaId=val; });
     selected={};
     renderPlanoList();
-  }).catch(function(err){ alert('Erro ao mover: '+err.message); });
+  }).catch(function(err){ uiAlert('Erro ao mover: '+err.message); });
 }
 function estadoLabel(s){ return s==='aprovado'?'Aprovado':(s==='devolvido'?'Devolvido':'Pendente'); }
 function acaoLabel(a){ return {criado:'Criado',editado:'Editado',aprovado:'Aprovado',devolvido:'Devolvido'}[a]||a; }
@@ -1664,19 +1713,22 @@ function renderAdmPlanos(){
   }).catch(function(){ $('admPlanoList').innerHTML='<div class="mini">Sem ligação à cloud.</div>'; });
 }
 function decidePlano(p,estado){
-  var nota='';
-  if(estado==='devolvido'){ nota=prompt('Nota para o professor (motivo da devolução):', p.notaCoord||''); if(nota==null) return; }
+  if(estado==='devolvido'){
+    uiPrompt('Nota para o professor (motivo da devolução):', p.notaCoord||'').then(function(n){ if(n==null) return; decidePlanoGo(p,estado,n); });
+  } else decidePlanoGo(p,estado,'');
+}
+function decidePlanoGo(p,estado,nota){
   var id=p._key||p.id, clean={};
   Object.keys(p).forEach(function(k){ if(k!=='_key') clean[k]=p[k]; });
   var now=new Date().toISOString();
   clean.estado=estado; clean.notaCoord=(estado==='devolvido')?nota:''; clean.decididoEm=now;
   clean.historico=(clean.historico||[]).concat({acao:estado, quem:'Coordenação', quando:now});
-  fbPut('emn_planos/'+id, clean).then(function(){ renderAdmPlanos(); }).catch(function(e){ alert('Erro: '+e.message); });
+  fbPut('emn_planos/'+id, clean).then(function(){ renderAdmPlanos(); }).catch(function(e){ uiAlert('Erro: '+e.message); });
 }
 function delPlano(p){
   if(!confirm('Eliminar definitivamente este plano de aula?')) return;
   var id=p._key||p.id;
-  fetch(CLOUD+'/emn_planos/'+id+'.json',{method:'DELETE'}).then(function(r){ if(!r.ok) throw new Error('HTTP '+r.status); renderAdmPlanos(); }).catch(function(e){ alert('Erro ao eliminar: '+e.message); });
+  fetch(CLOUD+'/emn_planos/'+id+'.json',{method:'DELETE'}).then(function(r){ if(!r.ok) throw new Error('HTTP '+r.status); renderAdmPlanos(); }).catch(function(e){ uiAlert('Erro ao eliminar: '+e.message); });
 }
 
 /* ═══════════ EXPORTAR PLANO (PDF / EXCEL) ═══════════ */
@@ -1708,7 +1760,7 @@ function exportPlanoPDF(p){
   var logoSrc=planoLogo();
   var body=buildPlanoBody(p);
   var win=window.open('','_blank');
-  if(!win){ alert('O navegador bloqueou a janela. Permite pop-ups para exportar em PDF.'); return; }
+  if(!win){ uiAlert('O navegador bloqueou a janela. Permite pop-ups para exportar em PDF.'); return; }
   win.document.write(
     '<!DOCTYPE html><html><head><meta charset="UTF-8"><title>'+esc(title)+'</title>'+
     '<style>'+
@@ -1736,7 +1788,7 @@ function exportPlanoPDF(p){
   win.document.close();
 }
 function exportPlanoXLSX(p){
-  if(typeof XLSX==='undefined'){ alert('A biblioteca de Excel ainda está a carregar. Tenta novamente daqui a uns segundos.'); return; }
+  if(typeof XLSX==='undefined'){ uiAlert('A biblioteca de Excel ainda está a carregar. Tenta novamente daqui a uns segundos.'); return; }
   var aoa=[];
   aoa.push(['Escola Municipal de Natação de Felgueiras']);
   aoa.push(['Plano de Aula — '+nivelNome(p.nivel)+' · nº '+p.numPlano]);
@@ -1881,13 +1933,14 @@ function submitEx(){
   }).catch(function(e){ exStatus('errm','Erro ao guardar: '+e.message); });
 }
 function delEx(e){
-  var pin=prompt('Para eliminar, introduz o PIN do autor ou da coordenação:');
+  uiPrompt('Para eliminar, introduz o PIN do autor ou da coordenação:','',true).then(function(pin){
   if(pin==null) return;
   var okAdmin=cfg.adminPin && hashPin(pin)===cfg.adminPin;
   var okAutor=e.criadoPorKey && pins[e.criadoPorKey] && pins[e.criadoPorKey]===hashPin(pin);
-  if(!okAdmin && !okAutor){ alert('PIN incorreto ou sem permissão.'); return; }
+  if(!okAdmin && !okAutor){ uiAlert('PIN incorreto ou sem permissão.'); return; }
   var id=e.id||e._key;
-  fetch(CLOUD+'/emn_exercicios/'+id+'.json',{method:'DELETE'}).then(function(r){ if(!r.ok) throw new Error('HTTP '+r.status); loadExercicios(); }).catch(function(err){ alert('Erro ao eliminar: '+err.message); });
+  fetch(CLOUD+'/emn_exercicios/'+id+'.json',{method:'DELETE'}).then(function(r){ if(!r.ok) throw new Error('HTTP '+r.status); loadExercicios(); }).catch(function(err){ uiAlert('Erro ao eliminar: '+err.message); });
+});
 }
 function insertExercicios(items){
   // items: [{nivel,conteudo,descricao,criterios,erros,feedback,criadoPorKey,criadoPorNome}]
@@ -1920,9 +1973,9 @@ function importFromPlanos(){
       var s=exSig(p.nivel,e.conteudo,e.descricao);
       if(!sig[s]){ sig[s]=true; add.push({nivel:p.nivel, conteudo:e.conteudo, descricao:e.descricao, criterios:e.criterios, erros:e.erros, feedback:e.feedback, criadoPorKey:p.criadoPorKey, criadoPorNome:p.criadoPorNome}); }
     }); });
-    if(!add.length){ alert('Nada a importar — a biblioteca já contém esses exercícios.'); return; }
-    insertExercicios(add).then(function(){ alert(add.length+' exercício(s) importado(s).'); loadExercicios(); }).catch(function(e){ alert('Erro ao importar: '+e.message); });
-  }).catch(function(e){ alert('Erro: '+e.message); });
+    if(!add.length){ uiAlert('Nada a importar — a biblioteca já contém esses exercícios.'); return; }
+    insertExercicios(add).then(function(){ uiAlert(add.length+' exercício(s) importado(s).'); loadExercicios(); }).catch(function(e){ uiAlert('Erro ao importar: '+e.message); });
+  }).catch(function(e){ uiAlert('Erro: '+e.message); });
 }
 
 function saveAllExFromPlano(){
@@ -2013,12 +2066,13 @@ function renderPlanEditUI(){
 }
 function toggleEditMode(){
   if(planEditMode){ planEditMode=false; renderPlanEditUI(); hidePlanAddForm(); renderPlanLegend(); renderPlanCalendar(); return; }
-  var pin=prompt('PIN da coordenação para editar o planeamento:');
+  uiPrompt('PIN da coordenação para editar o planeamento:','',true).then(function(pin){
   if(pin==null) return;
-  if(!cfg.adminPin){ alert('Ainda não foi definido um PIN de administrador. Define-o em Administração › Definições.'); return; }
-  if(hashPin(pin)!==cfg.adminPin){ alert('PIN incorreto.'); return; }
+  if(!cfg.adminPin){ uiAlert('Ainda não foi definido um PIN de administrador. Define-o em Administração › Definições.'); return; }
+  if(hashPin(pin)!==cfg.adminPin){ uiAlert('PIN incorreto.'); return; }
   planEditMode=true;
   renderPlanEditUI(); renderPlanLegend(); renderPlanCalendar();
+});
 }
 function fillPlanLevelBar(){
   var h='';
@@ -2107,7 +2161,7 @@ function savePlanLegendItem(){
   if(!planEditMode) return;
   var nome=$('planAddNome').value.trim(), cor=$('planAddCor').value;
   var de=$('planAddDe').value, ate=$('planAddAte').value;
-  if(!nome){ alert('Indica um nome.'); return; }
+  if(!nome){ uiAlert('Indica um nome.'); return; }
   if((de && !ate) || (!de && ate)){ $('planAddMsg').textContent='Preenche as duas datas do intervalo, ou deixa ambas em branco.'; return; }
   var id=planEditId||('u'+Date.now());
   var tipo=(planEditId && planData.legend[planEditId]) ? planData.legend[planEditId].tipo : 'especial';
@@ -2117,7 +2171,7 @@ function savePlanLegendItem(){
   $('planAddMsg').textContent='A guardar…';
   fbPut('emn_planeamento/'+planLevel, planData).then(function(){
     hidePlanAddForm(); renderPlanLegend(); renderPlanCalendar();
-    if(res.n) alert('✅ Cor guardada e '+res.n+' data(s) pintada(s)'+(res.skippedHol?(' · '+res.skippedHol+' feriado(s) ignorado(s)'):'')+'.');
+    if(res.n) uiAlert('✅ Cor guardada e '+res.n+' data(s) pintada(s)'+(res.skippedHol?(' · '+res.skippedHol+' feriado(s) ignorado(s)'):'')+'.');
   }).catch(function(e){ $('planAddMsg').textContent='Erro ao guardar: '+e.message; });
 }
 function deletePlanLegendItem(){
@@ -2125,7 +2179,7 @@ function deletePlanLegendItem(){
   if(!confirm('Eliminar esta cor da legenda?\nAs datas já pintadas com esta cor ficam sem cor associada.')) return;
   delete planData.legend[planEditId];
   Object.keys(planData.dias).forEach(function(dt){ if(planData.dias[dt]===planEditId) delete planData.dias[dt]; });
-  fbPut('emn_planeamento/'+planLevel, planData).then(function(){ hidePlanAddForm(); renderPlanLegend(); renderPlanCalendar(); }).catch(function(e){ alert('Erro ao eliminar: '+e.message); });
+  fbPut('emn_planeamento/'+planLevel, planData).then(function(){ hidePlanAddForm(); renderPlanLegend(); renderPlanCalendar(); }).catch(function(e){ uiAlert('Erro ao eliminar: '+e.message); });
 }
 function daysInMonth(y,m){ return new Date(y,m,0).getDate(); }
 function firstWeekdaySat(y,m){ var d=new Date(y,m-1,1).getDay(); return (d+1)%7; }
@@ -2177,12 +2231,12 @@ function openPaintModal(dt){
 }
 function paintDate(dt, legId){
   planData.dias[dt]=legId;
-  fbPut('emn_planeamento/'+planLevel, planData).then(function(){ $('planPaintOverlay').classList.add('hidden'); renderPlanCalendar(); }).catch(function(e){ alert('Erro ao guardar: '+e.message); });
+  fbPut('emn_planeamento/'+planLevel, planData).then(function(){ $('planPaintOverlay').classList.add('hidden'); renderPlanCalendar(); }).catch(function(e){ uiAlert('Erro ao guardar: '+e.message); });
 }
 function clearPaintedDate(){
   if(!planPaintDate) return;
   delete planData.dias[planPaintDate];
-  fbPut('emn_planeamento/'+planLevel, planData).then(function(){ $('planPaintOverlay').classList.add('hidden'); renderPlanCalendar(); }).catch(function(e){ alert('Erro ao limpar: '+e.message); });
+  fbPut('emn_planeamento/'+planLevel, planData).then(function(){ $('planPaintOverlay').classList.add('hidden'); renderPlanCalendar(); }).catch(function(e){ uiAlert('Erro ao limpar: '+e.message); });
 }
 function applyPlanRange(){
   if(!planEditMode) return;
@@ -2233,7 +2287,7 @@ function exportPlaneamentoPDF(){
   });
   body+='</table>';
   var win=window.open('','_blank');
-  if(!win){ alert('O navegador bloqueou a janela. Permite pop-ups para exportar em PDF.'); return; }
+  if(!win){ uiAlert('O navegador bloqueou a janela. Permite pop-ups para exportar em PDF.'); return; }
   win.document.write(
     '<!DOCTYPE html><html><head><meta charset="UTF-8"><title>'+esc(title)+'</title>'+
     '<style>'+
@@ -2260,7 +2314,7 @@ function exportPlaneamentoPDF(){
   win.document.close();
 }
 function exportPlaneamentoXLSX(){
-  if(typeof XLSX==='undefined'){ alert('A biblioteca de Excel ainda está a carregar. Tenta novamente daqui a uns segundos.'); return; }
+  if(typeof XLSX==='undefined'){ uiAlert('A biblioteca de Excel ainda está a carregar. Tenta novamente daqui a uns segundos.'); return; }
   var maxCol=planMaxCol();
   var aoa=[];
   aoa.push(['Escola Municipal de Natação de Felgueiras']);
@@ -2309,12 +2363,13 @@ function renderGeEditUI(){
 }
 function toggleGeEditMode(){
   if(geEditMode){ geEditMode=false; renderGeEditUI(); renderGeGrupos(); renderGeEntregas(); return; }
-  var pin=prompt('PIN da coordenação para editar grupos e datas de entrega:');
+  uiPrompt('PIN da coordenação para editar grupos e datas de entrega:','',true).then(function(pin){
   if(pin==null) return;
-  if(!cfg.adminPin){ alert('Ainda não foi definido um PIN de administrador. Define-o em Administração › Definições.'); return; }
-  if(hashPin(pin)!==cfg.adminPin){ alert('PIN incorreto.'); return; }
+  if(!cfg.adminPin){ uiAlert('Ainda não foi definido um PIN de administrador. Define-o em Administração › Definições.'); return; }
+  if(hashPin(pin)!==cfg.adminPin){ uiAlert('PIN incorreto.'); return; }
   geEditMode=true;
   renderGeEditUI(); renderGeGrupos(); renderGeEntregas();
+});
 }
 function loadGE(){
   $('geGruposTable').innerHTML='<tr><td class="mini">A carregar…</td></tr>';
@@ -2390,7 +2445,7 @@ function addGeGrupoExtra(){
 }
 function saveGeGrupo(){
   geData.grupos[geGrupoEditNivel]={ profKeys:Object.keys(geGrupoSelEdit), extras:geGrupoExtrasEdit.slice() };
-  saveGE().then(function(){ $('geGrupoOverlay').classList.add('hidden'); renderGeGrupos(); }).catch(function(e){ alert('Erro ao guardar: '+e.message); });
+  saveGE().then(function(){ $('geGrupoOverlay').classList.add('hidden'); renderGeGrupos(); }).catch(function(e){ uiAlert('Erro ao guardar: '+e.message); });
 }
 function fillGeNumPlanoList(){ var dl=$('geNumPlanoList'); dl.innerHTML=''; for(var i=1;i<=40;i++) dl.insertAdjacentHTML('beforeend','<option value="'+i+'">'); }
 function openGeEntregaModal(id){
@@ -2428,7 +2483,7 @@ function saveGeEntrega(){
 function deleteGeEntrega(id){
   if(!confirm('Eliminar esta data de entrega?')) return;
   delete geData.entregas[id];
-  saveGE().then(function(){ renderGeEntregas(); }).catch(function(e){ alert('Erro ao eliminar: '+e.message); });
+  saveGE().then(function(){ renderGeEntregas(); }).catch(function(e){ uiAlert('Erro ao eliminar: '+e.message); });
 }
 
 /* ---- exportar Grupos e Datas de Entrega (PDF / Excel) ---- */
@@ -2464,7 +2519,7 @@ function exportGEPDF(){
     body+='</table>';
   }
   var win=window.open('','_blank');
-  if(!win){ alert('O navegador bloqueou a janela. Permite pop-ups para exportar em PDF.'); return; }
+  if(!win){ uiAlert('O navegador bloqueou a janela. Permite pop-ups para exportar em PDF.'); return; }
   win.document.write(
     '<!DOCTYPE html><html><head><meta charset="UTF-8"><title>'+esc(title)+'</title>'+
     '<style>'+
@@ -2493,7 +2548,7 @@ function exportGEPDF(){
   win.document.close();
 }
 function exportGEXLSX(){
-  if(typeof XLSX==='undefined'){ alert('A biblioteca de Excel ainda está a carregar. Tenta novamente daqui a uns segundos.'); return; }
+  if(typeof XLSX==='undefined'){ uiAlert('A biblioteca de Excel ainda está a carregar. Tenta novamente daqui a uns segundos.'); return; }
   var aoa=[];
   aoa.push(['Escola Municipal de Natação de Felgueiras']);
   aoa.push(['Grupos de Trabalho e Datas de Entrega']);
@@ -2672,9 +2727,12 @@ function renderDrawThumbs(thumbsElId, desenhosArr){
 $('btnGps').onclick=function(){ requestGps(); };
 $('selProf').onchange=function(){
   if($('selProf').value==='__free__'){
-    var nm=prompt('Escreve o teu nome completo');
-    if(nm){ var k=slug(nm); professors.push({key:k,nome:nm}); fillProfs(); $('selProf').value=k; }
-    else { $('selProf').value=''; }
+    uiPrompt('Escreve o teu nome completo','').then(function(nm){
+      if(nm){ var k=slug(nm); professors.push({key:k,nome:nm}); fillProfs(); $('selProf').value=k; }
+      else { $('selProf').value=''; }
+      refreshTodayState();
+    });
+    return;
   }
   refreshTodayState();
 };
@@ -2751,14 +2809,14 @@ $('exfSearch').oninput=function(){ exSearch=$('exfSearch').value; renderBiblioLi
 $('exNivel').onchange=function(){ renderExConteudoField(''); };
 $('exSave').onclick=submitEx;
 $('exCancel').onclick=function(){ showTab('biblio'); };
-$('btnSaveRadius').onclick=function(){ var v=parseInt($('inRadius').value,10); if(isNaN(v)||v<20){ alert('Raio inválido.'); return; } cfg.radius=v; saveCfg().then(function(){ alert('Raio guardado: '+v+' m'); }); };
+$('btnSaveRadius').onclick=function(){ var v=parseInt($('inRadius').value,10); if(isNaN(v)||v<20){ uiAlert('Raio inválido.'); return; } cfg.radius=v; saveCfg().then(function(){ uiAlert('Raio guardado: '+v+' m'); }); };
 $('btnExport').onclick=exportCsv;
 $('btnAddRec').onclick=function(){ openRecForm(null); };
 $('rfSave').onclick=saveRecForm;
 $('rfCancel').onclick=function(){ $('recForm').classList.add('hidden'); editingRef=null; };
 $('recDate').onchange=renderRecs;
-$('btnSaveCloud').onclick=function(){ var u=$('inCloud').value.trim().replace(/\/+$/,''); if(!/^https?:\/\//.test(u)){ alert('URL inválido.'); return; } try{ localStorage.setItem('emf_presencas_url',u); }catch(e){} CLOUD=u; alert('URL guardado neste dispositivo. Recarrega a página.'); };
-$('btnSaveAdminPin').onclick=function(){ var p=$('inAdminPin').value.trim(); if(!/^\d{4,6}$/.test(p)){ alert('PIN de 4 a 6 dígitos.'); return; } cfg.adminPin=hashPin(p); saveCfg().then(function(){ $('inAdminPin').value=''; alert('PIN de administrador definido.'); }); };
+$('btnSaveCloud').onclick=function(){ var u=$('inCloud').value.trim().replace(/\/+$/,''); if(!/^https?:\/\//.test(u)){ uiAlert('URL inválido.'); return; } try{ localStorage.setItem('emf_presencas_url',u); }catch(e){} CLOUD=u; uiAlert('URL guardado neste dispositivo. Recarrega a página.'); };
+$('btnSaveAdminPin').onclick=function(){ var p=$('inAdminPin').value.trim(); if(!/^\d{4,6}$/.test(p)){ uiAlert('PIN de 4 a 6 dígitos.'); return; } cfg.adminPin=hashPin(p); saveCfg().then(function(){ $('inAdminPin').value=''; uiAlert('PIN de administrador definido.'); }); };
 $('btnBackupExport').onclick=exportBackup;
 $('btnBackupImport').onclick=function(){ $('inBackupFile').value=''; $('inBackupFile').click(); };
 $('inBackupFile').onchange=function(){ importBackup(this.files[0]); };
