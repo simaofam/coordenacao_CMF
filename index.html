@@ -8739,6 +8739,7 @@ function refreshEsperaData() {
       for (var j=0;j<arr.length;j++) if (arr[j].id === id) {
         arr[j][f] = el.value;
         if (f === 'dataContacto' && el.value && !arr[j].estado) arr[j].estado = 'naoatendeu';
+        if (f === 'estado' && el.value === 'inscrito' && !arr[j].dataInscricao) arr[j].dataInscricao = arr[j].dataContacto || todayISO();
         break;
       }
       commit();
@@ -10483,7 +10484,7 @@ function relMetricasPool(pool, de, ate) {
   var d = DB[k] || {};
   var dentro = function(dt){ return !!dt && dt >= de && dt <= ate; };
   var m = {pool:pool,
-    inscricoes:0, contactos:0, naoAtendeu:0, desistiu:0, semInteresse:0, jaFrequenta:0,
+    inscricoes:0, inscricoesSemData:0, contactos:0, naoAtendeu:0, desistiu:0, semInteresse:0, jaFrequenta:0,
     esperaAtual:0, esperaTotal:0,
     pedTratados:0, pedConfirmados:0, pedNaoAtendeu:0, pedSemVaga:0, pedDesistiu:0, pedPendentes:0,
     passagens:0, passCriancas:0, passAdultos:0,
@@ -10494,7 +10495,13 @@ function relMetricasPool(pool, de, ate) {
   m.esperaTotal = esp.length;
   for (var i=0;i<esp.length;i++) {
     var r = esp[i], e = r.estado || '';
-    if (dentro(r.dataInscricao) && (e === 'inscrito' || r.insHora)) m.inscricoes++;
+    if (e === 'inscrito' || r.insHora) {
+      // Quem foi marcado como inscrito pelo seletor da linha pode nao ter data de
+      // inscricao; nesse caso vale a data de contacto, que e quando foi colocado.
+      var dtIns = r.dataInscricao || r.dataContacto || '';
+      if (dentro(dtIns)) m.inscricoes++;
+      else if (!dtIns) m.inscricoesSemData++;
+    }
     if (dentro(r.dataContacto)) {
       m.contactos++;
       if (e === 'naoatendeu')        m.naoAtendeu++;
@@ -10567,7 +10574,7 @@ function relSomar(lista) {
   return t;
 }
 function relMetricasVazia() {
-  return {pool:'', inscricoes:0, contactos:0, naoAtendeu:0, desistiu:0, semInteresse:0, jaFrequenta:0,
+  return {pool:'', inscricoes:0, inscricoesSemData:0, contactos:0, naoAtendeu:0, desistiu:0, semInteresse:0, jaFrequenta:0,
     esperaAtual:0, esperaTotal:0,
     pedTratados:0, pedConfirmados:0, pedNaoAtendeu:0, pedSemVaga:0, pedDesistiu:0, pedPendentes:0,
     passagens:0, passCriancas:0, passAdultos:0,
@@ -10739,6 +10746,7 @@ var REL_SECOES = [
   {t:'Inscri&#231;&#245;es e lista de espera', linhas:[
     {r:'Novas inscri&#231;&#245;es a partir da lista de espera', c:'inscricoes', destaque:true},
     {r:'Vagas concedidas &#8212; lista de espera', c:'inscricoes'},
+    {r:'Inscritos sem qualquer data registada (fora da contagem)', c:'inscricoesSemData', soSeTem:true},
     {r:'Pessoas contactadas', c:'contactos'},
     {r:'Contactos sem atendimento', c:'naoAtendeu'},
     {r:'Desist&#234;ncias e sem interesse', c:'desistiuSemInteresse'},
@@ -10808,6 +10816,7 @@ function buildRelatorioHTML(dados) {
     html += '<th style="background:#0a3d6b;color:#fff;padding:5pt;border:1px solid #1565c0;text-align:center;width:70pt">' + (mostrarPools ? 'Total' : 'Valor') + '</th></tr>';
     for (var l=0;l<sec.linhas.length;l++) {
       var ln = sec.linhas[l];
+      if (ln.soSeTem && !relValor(t, ln.c)) continue;
       var bg = ln.destaque ? 'background:#eef3f9;font-weight:700' : '';
       html += '<tr><td style="padding:4pt 6pt;border:1px solid #d8e0ea;'+bg+'">' + ln.r + '</td>';
       if (mostrarPools) for (var i=0;i<pools.length;i++)
@@ -10924,6 +10933,7 @@ function buildRelatorioHTML(dados) {
   html += '<div style="font-size:8pt;color:#777;margin-top:12pt;line-height:1.45;border-top:1px solid #e0e6ef;padding-top:6pt">'
        +  '<strong>Notas metodol&#243;gicas.</strong> As novas inscri&#231;&#245;es contabilizam quem saiu da lista de espera para uma turma; '
        +  'inscri&#231;&#245;es feitas diretamente no e@Sport, sem passarem pela lista de espera, n&#227;o constam. '
+       +  'Quando n&#227;o h&#225; data de inscri&#231;&#227;o registada, vale a data de contacto. '
        +  'Os contactos s&#227;o contados pela data de contacto registada em cada ficha &#8212; de cada pessoa guarda-se a &#250;ltima, '
        +  'pelo que v&#225;rias tentativas junto da mesma pessoa contam uma vez. '
        +  'Uma falta &#233; considerada colmatada por acumula&#231;&#227;o quando o substituto j&#225; tinha aula &#224; mesma hora, ou quando a acumula&#231;&#227;o foi marcada manualmente.'
