@@ -350,6 +350,7 @@ code{background:rgba(0,0,0,.08);padding:.05rem .35rem;border-radius:3px;font-siz
 <nav id="sb">
   <div class="ns-lbl">Principal</div>
   <button class="ni active" onclick="showTab('t0',this)"><span class="ni-icon">&#128202;</span> Dashboard</button>
+  <button class="ni" onclick="showTab('t17',this)"><span class="ni-icon">&#128203;</span> Relat&#243;rio de Atividade</button>
   <hr class="ndiv">
   <div class="ns-lbl">Gest&#227;o</div>
   <button class="ni" onclick="showTab('t1',this)"><span class="ni-icon">&#128203;</span> Mapa de Turmas</button>
@@ -850,7 +851,72 @@ code{background:rgba(0,0,0,.08);padding:.05rem .35rem;border-radius:3px;font-siz
   <div id="ped-legenda"></div>
 </div>
 
+<div id="t17" class="tab">
+  <div class="ttitle">&#128203; Relat&#243;rio de Atividade
+    <div class="exp-grp">
+      <button class="exp-btn exp-pdf" onclick="openRelExpModal('pdf')" data-wa-expr="exportPDF('relatorio')" data-wa-open="openRelExpModal('whatsapp')">&#128196; PDF</button>
+      <button class="exp-btn exp-xls" onclick="openRelExpModal('word')" style="background:#2b579a">&#128221; Word</button>
+    </div>
+  </div>
+  <div class="card" style="margin-bottom:1.2rem">
+    <div class="fr fc2">
+      <div class="fg"><label>De</label><input type="date" id="relDe" onchange="renderRelatorio()"></div>
+      <div class="fg"><label>At&#233;</label><input type="date" id="relAte" onchange="renderRelatorio()"></div>
+    </div>
+    <div class="fr fc2">
+      <div class="fg"><label>&#194;mbito</label>
+        <select id="relAmbito" onchange="renderRelatorio()">
+          <option value="ativa">Apenas a piscina ativa</option>
+          <option value="todas" selected>As tr&#234;s piscinas</option>
+        </select>
+      </div>
+      <div class="fg"><label>Relat&#243;rio elaborado por</label><input type="text" id="relAutor" value="Sim&#227;o Marinho" onchange="renderRelatorio()"></div>
+    </div>
+    <div style="display:flex;gap:.5rem;flex-wrap:wrap;margin-top:.4rem">
+      <button class="btn bo bsm" data-relper="epoca">&#128197; Toda a &#233;poca</button>
+      <button class="btn bo bsm" data-relper="1periodo">1&#186; per&#237;odo (set&ndash;dez)</button>
+      <button class="btn bo bsm" data-relper="mes">M&#234;s atual</button>
+      <button class="btn bo bsm" data-relper="trimestre">&#218;ltimos 3 meses</button>
+    </div>
+  </div>
+  <div id="rel-box"></div>
 </div>
+
+</div>
+</div>
+
+<!-- MODAL PERÍODO DO RELATÓRIO -->
+<div class="mo" id="mRelExp">
+  <div class="md" style="width:min(540px,95vw)">
+    <div class="mh"><h3 id="relExpTitle">&#128196; Relat&#243;rio em PDF</h3><button class="mc" onclick="closeRelExpModal()">&#215;</button></div>
+    <div class="mb">
+      <div style="font-size:.84rem;color:var(--g7);margin-bottom:.9rem">Datas do relat&#243;rio a gerar.</div>
+      <div class="fr fc2">
+        <div class="fg"><label>De</label><input type="date" id="relExpDe" onchange="onRelExpMudou()"></div>
+        <div class="fg"><label>At&#233;</label><input type="date" id="relExpAte" onchange="onRelExpMudou()"></div>
+      </div>
+      <div style="display:flex;gap:.5rem;flex-wrap:wrap;margin-bottom:.8rem">
+        <button class="btn bo bsm" data-relexpper="epoca">Toda a &#233;poca</button>
+        <button class="btn bo bsm" data-relexpper="1periodo">1&#186; per&#237;odo</button>
+        <button class="btn bo bsm" data-relexpper="mes">M&#234;s atual</button>
+        <button class="btn bo bsm" data-relexpper="trimestre">&#218;ltimos 3 meses</button>
+      </div>
+      <div class="fr fc2">
+        <div class="fg"><label>&#194;mbito</label>
+          <select id="relExpAmbito" onchange="onRelExpMudou()">
+            <option value="ativa">Apenas a piscina ativa</option>
+            <option value="todas">As tr&#234;s piscinas</option>
+          </select>
+        </div>
+        <div class="fg"><label>Elaborado por</label><input type="text" id="relExpAutor"></div>
+      </div>
+      <div id="relExpResumo" style="background:#eef3f9;border-left:4px solid #0a3d6b;border-radius:6px;padding:.55rem .85rem;font-size:.8rem;color:#1a2332"></div>
+    </div>
+    <div class="mf">
+      <button class="btn bo" onclick="closeRelExpModal()" style="margin-right:.5rem">Cancelar</button>
+      <button class="btn bp" id="relExpBtn" onclick="gerarRelExport()">&#128196; Gerar PDF</button>
+    </div>
+  </div>
 </div>
 
 <!-- MODAL PERÍODO DO PDF DOS PEDIDOS -->
@@ -2185,6 +2251,7 @@ function showTab(id, el) {
   if (id==='t14') { renderAltTab(); }
   if (id==='t15') { renderEsperaTab(); }
   if (id==='t16') { renderPedTab(); }
+  if (id==='t17') { initRelatorio(); }
 }
 
 // ═══ SCHEDULE ═══
@@ -3564,6 +3631,7 @@ function exportPDF(what) {
   else if (what === 'grupos') { title = 'Distribuição de Grupos'; body = grpSub==='semanal' ? buildGruposHTMLSemanal() : buildGruposHTML(); }
   else if (what === 'alt') { title = 'Alterações de Horário — ' + getAltRange().label; body = buildAltHTML(); }
   else if (what === 'espera') { title = 'Lista de Espera'; body = buildEsperaHTML(); }
+  else if (what === 'relatorio') { title = relTitulo(); body = buildRelatorioHTML() + relRodape(); }
   else if (what === 'pedidos') {
     var perP = pedPeriodoAtivo(), estP = pedEstadoLabelAtivo();
     title = 'Pedidos de Alteração de Horário — ' + espPlain(pedVistaLabel())
@@ -10369,6 +10437,534 @@ function exportPedidosExcel() {
   if (per)  partes.push(limpa(espPlain(per.label)));
   var suf = partes.length ? '_' + partes.join('_') : '';
   XLSX.writeFile(wb, exportFileBase() + '_pedidos_alteracao' + suf + '.xlsx');
+}
+
+
+// ═══ RELATÓRIO DE ATIVIDADE ═══
+var relIniciado = false;
+function relDatas() {
+  return {de: document.getElementById('relDe').value || '',
+          ate: document.getElementById('relAte').value || ''};
+}
+function relAutorNome() {
+  var v = (document.getElementById('relAutor').value || '').trim();
+  return v || 'Coordena\u00e7\u00e3o';
+}
+function initRelatorio() {
+  if (!relIniciado) {
+    var ano = BASE_YEARS[curEp];
+    document.getElementById('relDe').value = ano + '-09-01';
+    document.getElementById('relAte').value = todayISO();
+    var bs = document.querySelectorAll('[data-relper]');
+    for (var i=0;i<bs.length;i++) (function(b){
+      b.onclick = function(){ relPeriodoRapido(b.getAttribute('data-relper')); };
+    })(bs[i]);
+    relIniciado = true;
+  }
+  renderRelatorio();
+}
+function relPeriodoRapido(k) {
+  var ano = BASE_YEARS[curEp], hoje = new Date();
+  var de, ate;
+  if (k === 'epoca')        { de = ano + '-09-01'; ate = (ano+1) + '-07-31'; }
+  else if (k === '1periodo'){ de = ano + '-09-01'; ate = ano + '-12-31'; }
+  else if (k === 'mes')     { de = hoje.getFullYear()+'-'+pad2(hoje.getMonth()+1)+'-01';
+                              ate = hoje.getFullYear()+'-'+pad2(hoje.getMonth()+1)+'-'+pad2(new Date(hoje.getFullYear(), hoje.getMonth()+1, 0).getDate()); }
+  else { var d3 = new Date(hoje.getFullYear(), hoje.getMonth()-2, 1);
+         de = d3.getFullYear()+'-'+pad2(d3.getMonth()+1)+'-01'; ate = todayISO(); }
+  document.getElementById('relDe').value = de;
+  document.getElementById('relAte').value = ate;
+  renderRelatorio();
+}
+
+// ── Cálculo das métricas de uma piscina ──
+function relMetricasPool(pool, de, ate) {
+  var k = pool + '_' + BASE_YEARS[curEp];
+  var d = DB[k] || {};
+  var dentro = function(dt){ return !!dt && dt >= de && dt <= ate; };
+  var m = {pool:pool,
+    inscricoes:0, contactos:0, naoAtendeu:0, desistiu:0, semInteresse:0, jaFrequenta:0,
+    esperaAtual:0, esperaTotal:0,
+    pedTratados:0, pedConfirmados:0, pedNaoAtendeu:0, pedSemVaga:0, pedDesistiu:0, pedPendentes:0,
+    passagens:0, passCriancas:0, passAdultos:0,
+    faltas:0, faltasDiretas:0, faltasAcum:0, faltasSemSub:0, profsComFalta:{},
+    alteracoes:0, reunioes:0};
+
+  var esp = d.espera || [];
+  m.esperaTotal = esp.length;
+  for (var i=0;i<esp.length;i++) {
+    var r = esp[i], e = r.estado || '';
+    if (dentro(r.dataInscricao) && (e === 'inscrito' || r.insHora)) m.inscricoes++;
+    if (dentro(r.dataContacto)) {
+      m.contactos++;
+      if (e === 'naoatendeu')        m.naoAtendeu++;
+      else if (e === 'nao')          m.desistiu++;
+      else if (e === 'seminteresse') m.semInteresse++;
+      else if (e === 'frequenta')    m.jaFrequenta++;
+    }
+    if (!e || e === 'interessado' || e === 'pensar' || e === 'naoatendeu') m.esperaAtual++;
+  }
+
+  var ped = d.pedidos || [];
+  for (var i=0;i<ped.length;i++) {
+    var r = ped[i], e = r.estado || '';
+    if (!e || !r.dataEstado) { m.pedPendentes++; continue; }
+    if (!dentro(r.dataEstado)) continue;
+    m.pedTratados++;
+    if (e === 'confirmado')      m.pedConfirmados++;
+    else if (e === 'naoatendeu') m.pedNaoAtendeu++;
+    else if (e === 'semvaga')    m.pedSemVaga++;
+    else if (e === 'desistiu')   m.pedDesistiu++;
+  }
+
+  var tr = d.transitions || [];
+  for (var i=0;i<tr.length;i++) {
+    if (!dentro(tr[i].data)) continue;
+    m.passagens++;
+    if ((tr[i].cat||'criancas') === 'adultos') m.passAdultos++; else m.passCriancas++;
+  }
+
+  var ch = d.changes || [];
+  for (var i=0;i<ch.length;i++) if (dentro(ch[i].data)) m.alteracoes++;
+  var mt = d.meetings || [];
+  for (var i=0;i<mt.length;i++) if (dentro(mt[i].date)) m.reunioes++;
+
+  // Faltas: a deteção de acumulação lê o horário da piscina, por isso troca-se
+  // temporariamente a piscina ativa.
+  var prefixo = k + '__';
+  var guardado = curPool;
+  curPool = pool;
+  try {
+    for (var fk in faltas) {
+      if (fk.indexOf(prefixo) !== 0) continue;
+      var pid = fk.slice(prefixo.length);
+      var lst = faltas[fk] || [];
+      for (var i=0;i<lst.length;i++) {
+        var f = lst[i];
+        if (!dentro(f.date)) continue;
+        m.faltas++;
+        m.profsComFalta[pid] = (m.profsComFalta[pid] || 0) + 1;
+        var sid = subs[f.key];
+        if (!sid) { m.faltasSemSub++; continue; }
+        if (subAcumForced[f.key] || isProfBusyAt(sid, f.hora, f.dayIdx)) m.faltasAcum++;
+        else m.faltasDiretas++;
+      }
+    }
+  } finally { curPool = guardado; }
+  return m;
+}
+function relSomar(lista) {
+  var t = relMetricasVazia();
+  for (var i=0;i<lista.length;i++) {
+    var m = lista[i];
+    for (var kk in t) {
+      if (kk === 'pool' || kk === 'profsComFalta') continue;
+      t[kk] += (m[kk] || 0);
+    }
+    for (var pid in m.profsComFalta) t.profsComFalta[pid] = (t.profsComFalta[pid]||0) + m.profsComFalta[pid];
+  }
+  t.pool = 'todas';
+  return t;
+}
+function relMetricasVazia() {
+  return {pool:'', inscricoes:0, contactos:0, naoAtendeu:0, desistiu:0, semInteresse:0, jaFrequenta:0,
+    esperaAtual:0, esperaTotal:0,
+    pedTratados:0, pedConfirmados:0, pedNaoAtendeu:0, pedSemVaga:0, pedDesistiu:0, pedPendentes:0,
+    passagens:0, passCriancas:0, passAdultos:0,
+    faltas:0, faltasDiretas:0, faltasAcum:0, faltasSemSub:0, profsComFalta:{},
+    alteracoes:0, reunioes:0};
+}
+function relRecolher() {
+  var dd = relDatas();
+  var ambito = document.getElementById('relAmbito').value;
+  var pools = (ambito === 'todas') ? POOLS.map(function(p){ return p.id; }) : [curPool];
+  var porPool = [];
+  for (var i=0;i<pools.length;i++) porPool.push(relMetricasPool(pools[i], dd.de, dd.ate));
+  return {de:dd.de, ate:dd.ate, ambito:ambito, porPool:porPool, total:relSomar(porPool)};
+}
+
+
+
+// ── Meses abrangidos pelo período ──
+function relMesesDoPeriodo(de, ate) {
+  var out = [];
+  if (!de || !ate || de > ate) return out;
+  var y = parseInt(de.slice(0,4),10), m = parseInt(de.slice(5,7),10);
+  var yF = parseInt(ate.slice(0,4),10), mF = parseInt(ate.slice(5,7),10);
+  var guarda = 0;
+  while ((y < yF || (y === yF && m <= mF)) && guarda++ < 36) {
+    out.push(y + '-' + pad2(m));
+    m++; if (m > 12) { m = 1; y++; }
+  }
+  return out;
+}
+function relMesLabel(mes) {
+  var p = mes.split('-');
+  return MES_NAMES[parseInt(p[1],10)-1].slice(0,3) + '/' + p[0].slice(2);
+}
+function relUltimoDiaMes(mes) {
+  var p = mes.split('-');
+  return mes + '-' + pad2(new Date(parseInt(p[0],10), parseInt(p[1],10), 0).getDate());
+}
+// ── Ocupação de uma piscina num mês ──
+function relOcupMes(pool, mes) {
+  var d = DB[pool + '_' + BASE_YEARS[curEp]];
+  if (!d || !d.occupancy) return null;
+  var occ = d.occupancy, mon = occ[mes];
+  if (!mon) return null;
+  var links = occ.links || {};
+  var max = 0, al = 0, n = 0;
+  for (var key in mon) {
+    if (links[key]) continue;            // célula espelhada de uma turma 2x/semana
+    var s = mon[key];
+    if (!s || !s.max) continue;
+    max += s.max; al += (s.alunos || 0); n++;
+  }
+  return n ? {max:max, alunos:al, turmas:n, taxa: Math.round(al/max*100)} : null;
+}
+function relOcupPeriodo(pools, meses) {
+  var max = 0, al = 0, comDados = 0;
+  for (var i=0;i<meses.length;i++) {
+    for (var j=0;j<pools.length;j++) {
+      var o = relOcupMes(pools[j], meses[i]);
+      if (!o) continue;
+      max += o.max; al += o.alunos; comDados++;
+    }
+  }
+  return max ? {max:max, alunos:al, taxa:Math.round(al/max*100), amostras:comDados} : null;
+}
+// ── Quebra das inscrições concedidas por nível e dia ──
+function relQuebraInscricoes(pools, de, ate) {
+  var linhas = {}, nivs = {};
+  for (var j=0;j<pools.length;j++) {
+    var d = DB[pools[j] + '_' + BASE_YEARS[curEp]];
+    var esp = (d && d.espera) || [];
+    for (var i=0;i<esp.length;i++) {
+      var r = esp[i];
+      if (!((r.estado === 'inscrito' || r.insHora) && r.dataInscricao && r.dataInscricao >= de && r.dataInscricao <= ate)) continue;
+      var cat = r.cat || 'criancas';
+      var dia = r.dias || '__none';
+      var niv = espNivelDe(r) || '__none';
+      var ck = cat + '|' + dia;
+      if (!linhas[ck]) linhas[ck] = {cat:cat, dias:dia, n:0, porNivel:{}};
+      linhas[ck].n++;
+      linhas[ck].porNivel[niv] = (linhas[ck].porNivel[niv] || 0) + 1;
+      nivs[niv] = 1;
+    }
+  }
+  var ordemNiv = [];
+  for (var k in nivs) ordemNiv.push(k);
+  ordemNiv.sort(function(a,b){
+    if (a === '__none') return 1; if (b === '__none') return -1;
+    return espNivOrdem(a) - espNivOrdem(b);
+  });
+  var ordemCat = {bebes:0, criancas:1, adultos:2};
+  var out = [];
+  for (var k in linhas) out.push(linhas[k]);
+  out.sort(function(a,b){
+    var ca = ordemCat[a.cat]===undefined?9:ordemCat[a.cat], cb = ordemCat[b.cat]===undefined?9:ordemCat[b.cat];
+    return ca - cb || String(a.dias).localeCompare(String(b.dias));
+  });
+  return {linhas:out, nivs:ordemNiv};
+}
+
+// ── Seletor de datas no momento de gerar ──
+var relExpDestino = 'pdf';
+var REL_EXP_DEFS = {
+  pdf:      {t:'&#128196; Relat&#243;rio em PDF',  b:'&#128196; Gerar PDF'},
+  word:     {t:'&#128221; Relat&#243;rio em Word', b:'&#128221; Gerar Word'},
+  whatsapp: {t:'&#128242; Enviar relat&#243;rio por WhatsApp', b:'&#128242; Continuar'}
+};
+function openRelExpModal(destino) {
+  if (!relIniciado) initRelatorio();
+  relExpDestino = destino || 'pdf';
+  var def = REL_EXP_DEFS[relExpDestino] || REL_EXP_DEFS.pdf;
+  document.getElementById('relExpTitle').innerHTML = def.t;
+  document.getElementById('relExpBtn').innerHTML = def.b;
+  document.getElementById('relExpDe').value = document.getElementById('relDe').value;
+  document.getElementById('relExpAte').value = document.getElementById('relAte').value;
+  document.getElementById('relExpAmbito').value = document.getElementById('relAmbito').value;
+  document.getElementById('relExpAutor').value = document.getElementById('relAutor').value;
+  var bs = document.querySelectorAll('[data-relexpper]');
+  for (var i=0;i<bs.length;i++) (function(b){
+    b.onclick = function(){ relExpPeriodoRapido(b.getAttribute('data-relexpper')); };
+  })(bs[i]);
+  onRelExpMudou();
+  document.getElementById('mRelExp').classList.add('open');
+}
+function closeRelExpModal() { document.getElementById('mRelExp').classList.remove('open'); }
+function relExpPeriodoRapido(k) {
+  var ano = BASE_YEARS[curEp], hoje = new Date(), de, ate;
+  if (k === 'epoca')        { de = ano + '-09-01'; ate = (ano+1) + '-07-31'; }
+  else if (k === '1periodo'){ de = ano + '-09-01'; ate = ano + '-12-31'; }
+  else if (k === 'mes')     { de = hoje.getFullYear()+'-'+pad2(hoje.getMonth()+1)+'-01';
+                              ate = hoje.getFullYear()+'-'+pad2(hoje.getMonth()+1)+'-'+pad2(new Date(hoje.getFullYear(), hoje.getMonth()+1, 0).getDate()); }
+  else { var d3 = new Date(hoje.getFullYear(), hoje.getMonth()-2, 1);
+         de = d3.getFullYear()+'-'+pad2(d3.getMonth()+1)+'-01'; ate = todayISO(); }
+  document.getElementById('relExpDe').value = de;
+  document.getElementById('relExpAte').value = ate;
+  onRelExpMudou();
+}
+function onRelExpMudou() {
+  var de = document.getElementById('relExpDe').value, ate = document.getElementById('relExpAte').value;
+  var box = document.getElementById('relExpResumo');
+  if (!de || !ate) { box.innerHTML = 'Indica as duas datas.'; return; }
+  if (de > ate) { box.innerHTML = '<span style="color:#c62828;font-weight:700">A data inicial &#233; posterior &#224; final.</span>'; return; }
+  var meses = relMesesDoPeriodo(de, ate).length;
+  box.innerHTML = 'De <strong>' + fmtDate(de) + '</strong> a <strong>' + fmtDate(ate) + '</strong> &mdash; ' + meses + ' m&#234;s(es).';
+}
+function gerarRelExport() {
+  var de = document.getElementById('relExpDe').value, ate = document.getElementById('relExpAte').value;
+  if (!de || !ate || de > ate) { alert('Verifica as datas do relatório.'); return; }
+  // o ecrã passa a mostrar o mesmo que foi exportado
+  document.getElementById('relDe').value = de;
+  document.getElementById('relAte').value = ate;
+  document.getElementById('relAmbito').value = document.getElementById('relExpAmbito').value;
+  document.getElementById('relAutor').value = document.getElementById('relExpAutor').value;
+  renderRelatorio();
+  closeRelExpModal();
+  if (relExpDestino === 'word') exportRelatorioWord();
+  else if (relExpDestino === 'whatsapp') openWAFromExpr("exportPDF('relatorio')");
+  else exportPDF('relatorio');
+}
+
+// ── Construção do relatório ──
+function relPoolNome(id) {
+  if (id === 'todas') return 'Total';
+  for (var i=0;i<POOLS.length;i++) if (POOLS[i].id === id) return POOLS[i].name.replace(/^Piscina Municipal\s+(?:de\s+|da\s+|do\s+)?/i, '');
+  return id;
+}
+// Uma secção = título + linhas {rotulo, campo, nota}
+var REL_SECOES = [
+  {t:'Inscri&#231;&#245;es e lista de espera', linhas:[
+    {r:'Novas inscri&#231;&#245;es a partir da lista de espera', c:'inscricoes', destaque:true},
+    {r:'Vagas concedidas &#8212; lista de espera', c:'inscricoes'},
+    {r:'Pessoas contactadas', c:'contactos'},
+    {r:'Contactos sem atendimento', c:'naoAtendeu'},
+    {r:'Desist&#234;ncias e sem interesse', c:'desistiuSemInteresse'},
+    {r:'J&#225; a frequentar (sem necessidade de vaga)', c:'jaFrequenta'},
+    {r:'Ainda em lista de espera no fim do per&#237;odo', c:'esperaAtual', destaque:true}
+  ]},
+  {t:'Pedidos de altera&#231;&#227;o de hor&#225;rio', linhas:[
+    {r:'Pedidos tratados no per&#237;odo', c:'pedTratados'},
+    {r:'Vagas concedidas &#8212; troca de hor&#225;rio', c:'pedConfirmados', destaque:true},
+    {r:'Pedidos sem vaga dispon&#237;vel', c:'pedSemVaga'},
+    {r:'Contactos sem atendimento', c:'pedNaoAtendeu'},
+    {r:'Desist&#234;ncias do pedido', c:'pedDesistiu'},
+    {r:'Pedidos ainda por decidir', c:'pedPendentes'}
+  ]},
+  {t:'Percurso dos alunos', linhas:[
+    {r:'Passagens de n&#237;vel', c:'passagens', destaque:true},
+    {r:'&#8212; crian&#231;as', c:'passCriancas'},
+    {r:'&#8212; adultos', c:'passAdultos'},
+    {r:'Altera&#231;&#245;es de hor&#225;rio efetivadas', c:'alteracoes'}
+  ]},
+  {t:'Equipa t&#233;cnica', linhas:[
+    {r:'Faltas de professores', c:'faltas', destaque:true},
+    {r:'&#8212; colmatadas por substitui&#231;&#227;o direta', c:'faltasDiretas'},
+    {r:'&#8212; colmatadas por acumula&#231;&#227;o', c:'faltasAcum'},
+    {r:'&#8212; sem substituto atribu&#237;do', c:'faltasSemSub'},
+    {r:'Professores com pelo menos uma falta', c:'profsComFaltaN'},
+    {r:'Reuni&#245;es t&#233;cnicas realizadas', c:'reunioes'}
+  ]}
+];
+function relValor(m, campo) {
+  if (campo === 'desistiuSemInteresse') return (m.desistiu||0) + (m.semInteresse||0);
+  if (campo === 'profsComFaltaN') { var n = 0; for (var k in m.profsComFalta) n++; return n; }
+  return m[campo] || 0;
+}
+function buildRelatorioHTML(dados) {
+  var d = dados || relRecolher();
+  var pools = d.porPool, mostrarPools = (d.ambito === 'todas' && pools.length > 1);
+  var html = '';
+
+  html += '<div style="font-size:10pt;color:#555;margin-bottom:10pt">Per&#237;odo: <strong>'
+       +  (d.de ? fmtDate(d.de) : '&#8212;') + '</strong> a <strong>' + (d.ate ? fmtDate(d.ate) : '&#8212;') + '</strong>'
+       +  ' &middot; ' + (mostrarPools ? 'Felgueiras, Lixa e Id&#227;es' : relPoolNome(pools[0].pool))
+       +  ' &middot; &#201;poca ' + epocaName() + '</div>';
+
+  // Números de topo
+  var t = d.total;
+  var destaque = function(lbl, val, cor) {
+    return '<td style="border:1px solid #d8e0ea;padding:7pt;text-align:center;background:#f7f9fc">'
+      + '<div style="font-size:7.5pt;color:#667;text-transform:uppercase;letter-spacing:.03em;font-weight:700">'+lbl+'</div>'
+      + '<div style="font-size:17pt;font-weight:700;color:'+cor+'">'+val+'</div></td>';
+  };
+  html += '<table style="width:100%;border-collapse:collapse;margin-bottom:12pt"><tr>';
+  html += destaque('Novas inscri&#231;&#245;es', t.inscricoes, '#2e7d32');
+  html += destaque('Trocas concedidas', t.pedConfirmados, '#1565c0');
+  html += destaque('Passagens de n&#237;vel', t.passagens, '#6a1b9a');
+  html += destaque('Contactos efetuados', t.contactos + t.pedTratados, '#0a3d6b');
+  html += destaque('Faltas de professores', t.faltas, '#c62828');
+  html += '</tr></table>';
+
+  for (var s=0;s<REL_SECOES.length;s++) {
+    var sec = REL_SECOES[s];
+    html += '<h3 style="color:#0a3d6b;font-size:11.5pt;margin:14pt 0 5pt;border-bottom:1.5px solid #e8ecf1;padding-bottom:3pt">' + sec.t + '</h3>';
+    html += '<table style="width:100%;border-collapse:collapse;font-size:9.5pt">';
+    html += '<tr><th style="background:#0a3d6b;color:#fff;padding:5pt;border:1px solid #1565c0;text-align:left">Indicador</th>';
+    if (mostrarPools) for (var i=0;i<pools.length;i++)
+      html += '<th style="background:#1565c0;color:#fff;padding:5pt;border:1px solid #1565c0;text-align:center;width:70pt">' + escapeHTML(relPoolNome(pools[i].pool)) + '</th>';
+    html += '<th style="background:#0a3d6b;color:#fff;padding:5pt;border:1px solid #1565c0;text-align:center;width:70pt">' + (mostrarPools ? 'Total' : 'Valor') + '</th></tr>';
+    for (var l=0;l<sec.linhas.length;l++) {
+      var ln = sec.linhas[l];
+      var bg = ln.destaque ? 'background:#eef3f9;font-weight:700' : '';
+      html += '<tr><td style="padding:4pt 6pt;border:1px solid #d8e0ea;'+bg+'">' + ln.r + '</td>';
+      if (mostrarPools) for (var i=0;i<pools.length;i++)
+        html += '<td style="padding:4pt 6pt;border:1px solid #d8e0ea;text-align:center;'+bg+'">' + relValor(pools[i], ln.c) + '</td>';
+      html += '<td style="padding:4pt 6pt;border:1px solid #d8e0ea;text-align:center;'+bg+'">' + relValor(t, ln.c) + '</td></tr>';
+    }
+    html += '</table>';
+  }
+
+  // ── Ocupação das turmas ──
+  var poolsIds = []; for (var i=0;i<pools.length;i++) poolsIds.push(pools[i].pool);
+  var meses = relMesesDoPeriodo(d.de, d.ate);
+  var ocupGeral = relOcupPeriodo(poolsIds, meses);
+  if (ocupGeral) {
+    html += '<h3 style="color:#0a3d6b;font-size:11.5pt;margin:14pt 0 5pt;border-bottom:1.5px solid #e8ecf1;padding-bottom:3pt">Ocupa&#231;&#227;o das turmas</h3>';
+    html += '<table style="width:100%;border-collapse:collapse;font-size:9.5pt">';
+    html += '<tr><th style="background:#0a3d6b;color:#fff;padding:5pt;border:1px solid #1565c0;text-align:left">Piscina</th>'
+         +  '<th style="background:#1565c0;color:#fff;padding:5pt;border:1px solid #1565c0;text-align:center">Capacidade</th>'
+         +  '<th style="background:#1565c0;color:#fff;padding:5pt;border:1px solid #1565c0;text-align:center">Inscritos</th>'
+         +  '<th style="background:#1565c0;color:#fff;padding:5pt;border:1px solid #1565c0;text-align:center">Vagas</th>'
+         +  '<th style="background:#0a3d6b;color:#fff;padding:5pt;border:1px solid #1565c0;text-align:center">Taxa m&#233;dia</th></tr>';
+    for (var i=0;i<poolsIds.length;i++) {
+      var o = relOcupPeriodo([poolsIds[i]], meses);
+      if (!o) continue;
+      html += '<tr><td style="padding:4pt 6pt;border:1px solid #d8e0ea">' + escapeHTML(relPoolNome(poolsIds[i])) + '</td>'
+           +  '<td style="padding:4pt 6pt;border:1px solid #d8e0ea;text-align:center">' + o.max + '</td>'
+           +  '<td style="padding:4pt 6pt;border:1px solid #d8e0ea;text-align:center">' + o.alunos + '</td>'
+           +  '<td style="padding:4pt 6pt;border:1px solid #d8e0ea;text-align:center">' + Math.max(0,o.max-o.alunos) + '</td>'
+           +  '<td style="padding:4pt 6pt;border:1px solid #d8e0ea;text-align:center;font-weight:700">' + o.taxa + '%</td></tr>';
+    }
+    html += '<tr style="background:#eef3f9;font-weight:700"><td style="padding:4pt 6pt;border:1px solid #d8e0ea">Total</td>'
+         +  '<td style="padding:4pt 6pt;border:1px solid #d8e0ea;text-align:center">' + ocupGeral.max + '</td>'
+         +  '<td style="padding:4pt 6pt;border:1px solid #d8e0ea;text-align:center">' + ocupGeral.alunos + '</td>'
+         +  '<td style="padding:4pt 6pt;border:1px solid #d8e0ea;text-align:center">' + Math.max(0,ocupGeral.max-ocupGeral.alunos) + '</td>'
+         +  '<td style="padding:4pt 6pt;border:1px solid #d8e0ea;text-align:center">' + ocupGeral.taxa + '%</td></tr>';
+    html += '</table>';
+    html += '<div style="font-size:8pt;color:#777;margin-top:3pt">M&#233;dia dos meses do per&#237;odo com dados preenchidos no Mapa de Ocupa&#231;&#227;o. As turmas 2x/semana contam uma vez.</div>';
+  }
+
+  // ── Evolução mês a mês ──
+  if (meses.length > 1) {
+    html += '<h3 style="color:#0a3d6b;font-size:11.5pt;margin:14pt 0 5pt;border-bottom:1.5px solid #e8ecf1;padding-bottom:3pt">Evolu&#231;&#227;o m&#234;s a m&#234;s</h3>';
+    html += '<table style="width:100%;border-collapse:collapse;font-size:9pt">';
+    html += '<tr><th style="background:#0a3d6b;color:#fff;padding:4pt;border:1px solid #1565c0;text-align:left">M&#234;s</th>'
+         +  '<th style="background:#1565c0;color:#fff;padding:4pt;border:1px solid #1565c0;text-align:center">Inscri&#231;&#245;es</th>'
+         +  '<th style="background:#1565c0;color:#fff;padding:4pt;border:1px solid #1565c0;text-align:center">Trocas concedidas</th>'
+         +  '<th style="background:#1565c0;color:#fff;padding:4pt;border:1px solid #1565c0;text-align:center">Passagens</th>'
+         +  '<th style="background:#1565c0;color:#fff;padding:4pt;border:1px solid #1565c0;text-align:center">Contactos</th>'
+         +  '<th style="background:#1565c0;color:#fff;padding:4pt;border:1px solid #1565c0;text-align:center">Faltas</th>'
+         +  '<th style="background:#0a3d6b;color:#fff;padding:4pt;border:1px solid #1565c0;text-align:center">Ocupa&#231;&#227;o</th></tr>';
+    for (var i=0;i<meses.length;i++) {
+      var mDe = meses[i] + '-01', mAte = relUltimoDiaMes(meses[i]);
+      if (mDe < d.de) mDe = d.de;
+      if (mAte > d.ate) mAte = d.ate;
+      var lst = [];
+      for (var j=0;j<poolsIds.length;j++) lst.push(relMetricasPool(poolsIds[j], mDe, mAte));
+      var mt = relSomar(lst);
+      var om = relOcupPeriodo(poolsIds, [meses[i]]);
+      html += '<tr><td style="padding:4pt 6pt;border:1px solid #d8e0ea;font-weight:600">' + relMesLabel(meses[i]) + '</td>'
+           +  '<td style="padding:4pt 6pt;border:1px solid #d8e0ea;text-align:center">' + mt.inscricoes + '</td>'
+           +  '<td style="padding:4pt 6pt;border:1px solid #d8e0ea;text-align:center">' + mt.pedConfirmados + '</td>'
+           +  '<td style="padding:4pt 6pt;border:1px solid #d8e0ea;text-align:center">' + mt.passagens + '</td>'
+           +  '<td style="padding:4pt 6pt;border:1px solid #d8e0ea;text-align:center">' + (mt.contactos + mt.pedTratados) + '</td>'
+           +  '<td style="padding:4pt 6pt;border:1px solid #d8e0ea;text-align:center">' + mt.faltas + '</td>'
+           +  '<td style="padding:4pt 6pt;border:1px solid #d8e0ea;text-align:center;font-weight:700">' + (om ? om.taxa + '%' : '&#8212;') + '</td></tr>';
+    }
+    html += '</table>';
+  }
+
+  // ── Quebra das inscrições por nível e dia ──
+  var qb = relQuebraInscricoes(poolsIds, d.de, d.ate);
+  if (qb.linhas.length) {
+    html += '<h3 style="color:#0a3d6b;font-size:11.5pt;margin:14pt 0 5pt;border-bottom:1.5px solid #e8ecf1;padding-bottom:3pt">Inscri&#231;&#245;es concedidas, por n&#237;vel e dia</h3>';
+    html += '<table style="width:100%;border-collapse:collapse;font-size:9pt">';
+    html += '<tr><th style="background:#0a3d6b;color:#fff;padding:4pt;border:1px solid #1565c0;text-align:left">Categoria &middot; Dias</th>';
+    for (var i=0;i<qb.nivs.length;i++)
+      html += '<th style="background:#1565c0;color:#fff;padding:4pt;border:1px solid #1565c0;text-align:center">' + espNivLabel(qb.nivs[i]) + '</th>';
+    html += '<th style="background:#0a3d6b;color:#fff;padding:4pt;border:1px solid #1565c0;text-align:center">Total</th></tr>';
+    var somaNiv = {}, somaTot = 0;
+    for (var i=0;i<qb.linhas.length;i++) {
+      var L = qb.linhas[i];
+      html += '<tr><td style="padding:4pt 6pt;border:1px solid #d8e0ea">' + espCatLabel(L.cat).replace(/^(?:&#\d+;\s*)+/, '') + ' &middot; '
+           +  (L.dias === '__none' ? 'sem dias' : espDiaLabel(L.dias)) + '</td>';
+      for (var j=0;j<qb.nivs.length;j++) {
+        var v = L.porNivel[qb.nivs[j]] || 0;
+        somaNiv[qb.nivs[j]] = (somaNiv[qb.nivs[j]] || 0) + v;
+        html += '<td style="padding:4pt 6pt;border:1px solid #d8e0ea;text-align:center">' + (v || '&#8212;') + '</td>';
+      }
+      somaTot += L.n;
+      html += '<td style="padding:4pt 6pt;border:1px solid #d8e0ea;text-align:center;font-weight:700">' + L.n + '</td></tr>';
+    }
+    html += '<tr style="background:#eef3f9;font-weight:700"><td style="padding:4pt 6pt;border:1px solid #d8e0ea">Total</td>';
+    for (var j=0;j<qb.nivs.length;j++)
+      html += '<td style="padding:4pt 6pt;border:1px solid #d8e0ea;text-align:center">' + (somaNiv[qb.nivs[j]] || 0) + '</td>';
+    html += '<td style="padding:4pt 6pt;border:1px solid #d8e0ea;text-align:center">' + somaTot + '</td></tr>';
+    html += '</table>';
+    html += '<div style="font-size:8pt;color:#777;margin-top:3pt">Dias e n&#237;vel conforme o pedido registado na lista de espera.</div>';
+  }
+
+  // Taxa de resolução dos contactos
+  var totContactos = t.contactos + t.pedTratados;
+  var totResolvidos = t.inscricoes + t.pedConfirmados;
+  if (totContactos) {
+    html += '<h3 style="color:#0a3d6b;font-size:11.5pt;margin:14pt 0 5pt;border-bottom:1.5px solid #e8ecf1;padding-bottom:3pt">Leitura dos n&#250;meros</h3>';
+    html += '<table style="width:100%;border-collapse:collapse;font-size:9.5pt">';
+    var linha = function(a,b){ return '<tr><td style="padding:4pt 6pt;border:1px solid #d8e0ea">'+a+'</td><td style="padding:4pt 6pt;border:1px solid #d8e0ea;text-align:center;width:70pt;font-weight:700">'+b+'</td></tr>'; };
+    html += linha('Contactos que resultaram em coloca&#231;&#227;o', Math.round(totResolvidos/totContactos*100) + '%');
+    if (t.faltas) html += linha('Faltas colmatadas', Math.round((t.faltasDiretas+t.faltasAcum)/t.faltas*100) + '%');
+    if (t.pedTratados) html += linha('Pedidos de troca sem vaga dispon&#237;vel', Math.round(t.pedSemVaga/t.pedTratados*100) + '%');
+    html += linha('Pessoas ainda em lista de espera', t.esperaAtual);
+    html += '</table>';
+  }
+
+  html += '<div style="font-size:8pt;color:#777;margin-top:12pt;line-height:1.45;border-top:1px solid #e0e6ef;padding-top:6pt">'
+       +  '<strong>Notas metodol&#243;gicas.</strong> As novas inscri&#231;&#245;es contabilizam quem saiu da lista de espera para uma turma; '
+       +  'inscri&#231;&#245;es feitas diretamente no e@Sport, sem passarem pela lista de espera, n&#227;o constam. '
+       +  'Os contactos s&#227;o contados pela data de contacto registada em cada ficha &#8212; de cada pessoa guarda-se a &#250;ltima, '
+       +  'pelo que v&#225;rias tentativas junto da mesma pessoa contam uma vez. '
+       +  'Uma falta &#233; considerada colmatada por acumula&#231;&#227;o quando o substituto j&#225; tinha aula &#224; mesma hora, ou quando a acumula&#231;&#227;o foi marcada manualmente.'
+       +  '</div>';
+  return html;
+}
+function relRodape() {
+  return '<div style="margin-top:18pt;padding-top:8pt;border-top:1px solid #d8e0ea;font-size:9pt;color:#555">'
+       + 'Relat&#243;rio gerado em <strong>' + fmtDate(todayISO()) + '</strong> por <strong>' + escapeHTML(relAutorNome()) + '</strong>'
+       + '</div>';
+}
+function renderRelatorio() {
+  var box = document.getElementById('rel-box'); if (!box) return;
+  box.innerHTML = '<div class="card">' + buildRelatorioHTML() + relRodape() + '</div>';
+}
+function relTitulo() {
+  var dd = relDatas();
+  return 'Relatório de Atividade — ' + (dd.de ? fmtDate(dd.de) : '') + ' a ' + (dd.ate ? fmtDate(dd.ate) : '');
+}
+function exportRelatorioWord() {
+  var dd = relDatas();
+  var logoEl = document.querySelector('.logo-img');
+  var logo = logoEl ? logoEl.src : '';
+  var body = '<html xmlns:w="urn:schemas-microsoft-com:office:word"><head><meta charset="utf-8">'
+    + '<style>body{font-family:Arial,sans-serif;font-size:11pt;color:#1a2332}'
+    + 'h1{color:#0a3d6b;font-size:15pt;margin:0}h2{color:#1565c0;font-size:12pt;margin:2pt 0 10pt}'
+    + 'h3{color:#0a3d6b;font-size:11.5pt;margin:14pt 0 5pt}'
+    + 'table{width:100%;border-collapse:collapse;font-size:9.5pt}'
+    + '@page{size:A4 portrait;margin:1.5cm}</style></head><body>'
+    + (logo ? '<img src="'+logo+'" style="height:52px"><br>' : '')
+    + '<h1>Escola Municipal de Natação de Felgueiras</h1>'
+    + '<h2>' + escapeHTML(relTitulo()) + '</h2>'
+    + buildRelatorioHTML()
+    + relRodape()
+    + '</body></html>';
+  var blob = new Blob(['\ufeff', body], {type:'application/msword'});
+  var a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = exportFileBase() + '_relatorio_' + (dd.de||'') + '_a_' + (dd.ate||'') + '.doc';
+  document.body.appendChild(a); a.click(); document.body.removeChild(a);
+  setTimeout(function(){ URL.revokeObjectURL(a.href); }, 1000);
 }
 
 // ═══ ENVIAR POR WHATSAPP ═══
