@@ -10630,15 +10630,27 @@ function relOcupMes(pool, mes) {
   return n ? {max:max, alunos:al, turmas:n, taxa: Math.round(al/max*100)} : null;
 }
 function relOcupPeriodo(pools, meses) {
-  var max = 0, al = 0, comDados = 0;
+  // A capacidade NAO e somavel ao longo dos meses: sao as mesmas turmas todos os
+  // meses. Usa-se como retrato o mes mais recente com dados preenchidos, tal como
+  // o Mapa de Ocupacao mostra, e calcula-se a parte a media das taxas mensais.
+  var ref = null, mesRef = '', somaTaxa = 0, nMeses = 0;
   for (var i=0;i<meses.length;i++) {
+    var max = 0, al = 0, n = 0;
     for (var j=0;j<pools.length;j++) {
       var o = relOcupMes(pools[j], meses[i]);
       if (!o) continue;
-      max += o.max; al += o.alunos; comDados++;
+      max += o.max; al += o.alunos; n++;
     }
+    if (!n || !max) continue;
+    ref = {max:max, alunos:al};
+    mesRef = meses[i];
+    somaTaxa += al / max; nMeses++;
   }
-  return max ? {max:max, alunos:al, taxa:Math.round(al/max*100), amostras:comDados} : null;
+  if (!ref) return null;
+  return {max:ref.max, alunos:ref.alunos,
+          taxa: Math.round(ref.alunos / ref.max * 100),
+          taxaMedia: Math.round(somaTaxa / nMeses * 100),
+          mesRef: mesRef, meses: nMeses};
 }
 // ── Quebra das inscrições concedidas por nível e dia ──
 function relQuebraInscricoes(pools, de, ate) {
@@ -10837,7 +10849,7 @@ function buildRelatorioHTML(dados) {
          +  '<th style="background:#1565c0;color:#fff;padding:5pt;border:1px solid #1565c0;text-align:center">Capacidade</th>'
          +  '<th style="background:#1565c0;color:#fff;padding:5pt;border:1px solid #1565c0;text-align:center">Inscritos</th>'
          +  '<th style="background:#1565c0;color:#fff;padding:5pt;border:1px solid #1565c0;text-align:center">Vagas</th>'
-         +  '<th style="background:#0a3d6b;color:#fff;padding:5pt;border:1px solid #1565c0;text-align:center">Taxa m&#233;dia</th></tr>';
+         +  '<th style="background:#0a3d6b;color:#fff;padding:5pt;border:1px solid #1565c0;text-align:center">Taxa</th></tr>';
     for (var i=0;i<poolsIds.length;i++) {
       var o = relOcupPeriodo([poolsIds[i]], meses);
       if (!o) continue;
@@ -10853,7 +10865,11 @@ function buildRelatorioHTML(dados) {
          +  '<td style="padding:4pt 6pt;border:1px solid #d8e0ea;text-align:center">' + Math.max(0,ocupGeral.max-ocupGeral.alunos) + '</td>'
          +  '<td style="padding:4pt 6pt;border:1px solid #d8e0ea;text-align:center">' + ocupGeral.taxa + '%</td></tr>';
     html += '</table>';
-    html += '<div style="font-size:8pt;color:#777;margin-top:3pt">M&#233;dia dos meses do per&#237;odo com dados preenchidos no Mapa de Ocupa&#231;&#227;o. As turmas 2x/semana contam uma vez.</div>';
+    html += '<div style="font-size:8pt;color:#777;margin-top:3pt">Retrato de <strong>'
+         +  escapeHTML(relMesLabel(ocupGeral.mesRef)) + '</strong>, o m&#234;s mais recente com dados preenchidos no Mapa de Ocupa&#231;&#227;o. '
+         +  'A capacidade n&#227;o &#233; somada ao longo dos meses &#8212; s&#227;o as mesmas turmas todos os meses. '
+         +  (ocupGeral.meses > 1 ? 'Taxa m&#233;dia dos ' + ocupGeral.meses + ' meses do per&#237;odo com dados: <strong>' + ocupGeral.taxaMedia + '%</strong>. ' : '')
+         +  'As turmas 2x/semana contam uma vez.</div>';
   }
 
   // ── Evolução mês a mês ──
