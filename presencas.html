@@ -332,6 +332,20 @@ table.datatable button.gedel{background:var(--rd);color:#fff;border:none;border-
       </div>
       <h2 class="sec" style="margin-top:14px;">📖 Livro de Planos de Aula</h2>
       <div class="sub2">Setembro 2026 — Janeiro 2027 · organizado por nível, por ordem de aplicação</div>
+
+      <div id="livroExportBox" class="hidden" style="margin-top:12px;background:var(--g2);padding:10px;border-radius:10px;">
+        <label for="livroExportOrder" style="margin:0;">⬇ Exportar (apenas coordenação) — ordenar por</label>
+        <select id="livroExportOrder">
+          <option value="nivel">Nível (dentro do nível, por data)</option>
+          <option value="data">Data (em caso de empate, por nível)</option>
+        </select>
+        <div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap;">
+          <button id="livroExportPDF" class="btn ghost sm" style="flex:1;margin:0;">⬇ PDF</button>
+          <button id="livroExportXLSX" class="btn ghost sm" style="flex:1;margin:0;">⬇ Excel</button>
+          <button id="livroExportDOC" class="btn ghost sm" style="flex:1;margin:0;">⬇ Word</button>
+        </div>
+      </div>
+
       <div id="livroBody" style="margin-top:14px;"><div class="mini">A carregar…</div></div>
     </div>
   </div>
@@ -1763,6 +1777,21 @@ function buildPlanoBody(p){
   }
   return h;
 }
+function livroDrawNote(desenhos){ return (desenhos&&desenhos.length) ? ' ['+desenhos.length+' desenho(s) — ver no PDF ou na app]' : ''; }
+function buildPlanoBodyPlain(p){
+  var h='<p><b>Nível:</b> '+esc(nivelNome(p.nivel))+' &nbsp; <b>Nº do plano:</b> '+esc(p.numPlano)+' &nbsp; <b>Período:</b> '+esc(fmtD(p.dataDe))+' a '+esc(fmtD(p.dataAte))+'<br>'+
+    '<b>Grupo:</b> '+esc((p.grupo||[]).join(', ')||'—')+' &nbsp; <b>Estado:</b> '+esc(estadoLabel(p.estado))+'</p>';
+  if(p.parteInicial && p.parteInicial.length && ((p.parteInicial[0].descricao||'').trim() || (p.parteInicial[0].desenhos&&p.parteInicial[0].desenhos.length))){
+    h+='<h4>Parte Inicial</h4><p>'+nl2br(p.parteInicial[0].descricao)+livroDrawNote(p.parteInicial[0].desenhos)+'</p>';
+  }
+  h+='<h4>Parte Principal</h4><table border="1" cellspacing="0" cellpadding="4"><tr><th>#</th><th>Conteúdo</th><th>Descrição</th><th>Critérios de êxito</th><th>Erros comuns</th><th>Feedbacks</th></tr>';
+  (p.exercicios||[]).forEach(function(e,i){ h+='<tr><td>'+(i+1)+'</td><td>'+esc(e.conteudo)+'</td><td>'+nl2br(e.descricao)+livroDrawNote(e.desenhos)+'</td><td>'+nl2br(e.criterios)+'</td><td>'+nl2br(e.erros)+'</td><td>'+nl2br(e.feedback)+'</td></tr>'; });
+  h+='</table>';
+  if(p.parteFinal && p.parteFinal.length && ((p.parteFinal[0].descricao||'').trim() || (p.parteFinal[0].desenhos&&p.parteFinal[0].desenhos.length))){
+    h+='<h4>Parte Final</h4><p>'+nl2br(p.parteFinal[0].descricao)+livroDrawNote(p.parteFinal[0].desenhos)+'</p>';
+  }
+  return h;
+}
 function exportPlanoPDF(p){
   var title='Plano de Aula — '+nivelNome(p.nivel)+' · nº '+p.numPlano;
   var sub=esc(nivelNome(p.nivel))+' &middot; Época '+epocaAtual();
@@ -2585,6 +2614,7 @@ function closeLivro(){ $('viewLivro').classList.add('hidden'); showTab('planos')
 function renderLivroEditUI(){
   $('livroModeMsg').textContent = livroEditMode ? '🔓 Modo edição ativo (coordenação).' : '🔒 Modo consulta — só a coordenação pode editar.';
   $('livroUnlockBtn').textContent = livroEditMode ? '🔒 Bloquear' : '🔓 Editar';
+  $('livroExportBox').classList.toggle('hidden', !livroEditMode);
 }
 function toggleLivroEditMode(){
   if(livroEditMode){ livroEditMode=false; renderLivroEditUI(); renderLivro(); return; }
@@ -2711,6 +2741,122 @@ function saveLivroDate(){
     $('livroDateStatus').className='status ok'; $('livroDateStatus').textContent='✅ Datas atualizadas.';
     setTimeout(function(){ $('livroDateOverlay').classList.add('hidden'); renderLivro(); }, 600);
   }).catch(function(err){ $('livroDateStatus').className='status errm'; $('livroDateStatus').textContent='Erro: '+err.message; });
+}
+function livroExportList(orderMode){
+  var niveis=NIVEL_ORDER;
+  var list=planos.filter(function(p){ return p.nivel && niveis.indexOf(p.nivel)>=0 && p.dataDe && p.dataDe>=LIVRO_DE && p.dataDe<=LIVRO_ATE; });
+  list.forEach(function(p){ p._nivelIdx=niveis.indexOf(p.nivel); });
+  if(orderMode==='data'){
+    list.sort(function(a,b){ return (a.dataDe||'').localeCompare(b.dataDe||'') || (a._nivelIdx-b._nivelIdx); });
+  } else {
+    list.sort(function(a,b){ return (a._nivelIdx-b._nivelIdx) || (a.dataDe||'').localeCompare(b.dataDe||''); });
+  }
+  return list;
+}
+function livroOrderLabel(orderMode){ return orderMode==='data' ? 'por data (em caso de empate, por nível)' : 'por nível (dentro do nível, por data)'; }
+function exportLivroPDF(){
+  var orderMode=$('livroExportOrder').value, list=livroExportList(orderMode);
+  if(!list.length){ alert('Não há planos para exportar neste período.'); return; }
+  var title='Livro de Planos de Aula';
+  var sub='Setembro 2026 — Janeiro 2027 · ordenado '+livroOrderLabel(orderMode)+' · Época '+epocaAtual();
+  var logoSrc=planoLogo();
+  var body='';
+  list.forEach(function(p,i){
+    body+='<div style="'+(i>0?'page-break-before:always;':'')+'">';
+    body+='<h3 style="margin-top:.4rem;">'+esc(nivelNome(p.nivel))+' · Plano nº '+esc(p.numPlano)+'</h3>';
+    body+=buildPlanoBody(p);
+    body+='</div>';
+  });
+  var win=window.open('','_blank');
+  if(!win){ alert('O navegador bloqueou a janela. Permite pop-ups para exportar em PDF.'); return; }
+  win.document.write(
+    '<!DOCTYPE html><html><head><meta charset="UTF-8"><title>'+esc(title)+'</title>'+
+    '<style>'+
+    '*{-webkit-print-color-adjust:exact !important;print-color-adjust:exact !important;color-adjust:exact !important;}'+
+    'html{font-size:17px;}'+
+    'body{font-family:Arial,sans-serif;padding:1.6rem;color:#1a2332;margin:0;}'+
+    '.pdf-header{display:flex;align-items:center;gap:1.2rem;border-bottom:3px solid #00acc1;padding-bottom:1rem;margin-bottom:1.2rem;}'+
+    '.pdf-header img{height:60px;background:#fff;border-radius:6px;padding:3px;flex-shrink:0;}'+
+    '.pdf-header-text{flex:1;}'+
+    '.pdf-header h1{color:#0a3d6b;font-size:1.4rem;margin:0;font-weight:700;}'+
+    '.pdf-header h2{color:#1565c0;font-size:1.05rem;margin:.2rem 0 0;font-weight:500;}'+
+    'h3{color:#0a3d6b;margin-top:1.4rem;border-bottom:1.5px solid #e8ecf1;padding-bottom:.35rem;font-size:1.15rem;}'+
+    'table{width:100%;border-collapse:collapse;margin:.85rem 0;font-size:.8rem;}'+
+    'th{background:#0a3d6b !important;color:#fff !important;padding:.5rem;text-align:left;border:1px solid #1565c0;}'+
+    'td{padding:.4rem;border:1px solid #ddd;vertical-align:top;background:#fff;}'+
+    'tr:nth-child(even) td{background:#f7f9fc;}'+
+    '.sub{font-size:.85rem;color:#555;margin-bottom:.8rem;}'+
+    '@media print{body{padding:.6rem;}@page{size:A4 landscape;margin:1cm;}}'+
+    '</style></head><body>'+
+    '<div class="pdf-header">'+(logoSrc?'<img src="'+logoSrc+'" alt="CMF">':'')+
+    '<div class="pdf-header-text"><h1>Escola Municipal de Natação de Felgueiras</h1><h2>'+esc(title)+'</h2></div></div>'+
+    '<div class="sub">'+esc(sub)+'</div>'+
+    body+
+    '<scr'+'ipt>window.onload=function(){setTimeout(function(){window.print();},250);}</scr'+'ipt></body></html>'
+  );
+  win.document.close();
+}
+function exportLivroXLSX(){
+  if(typeof XLSX==='undefined'){ alert('A biblioteca de Excel ainda está a carregar. Tenta novamente daqui a uns segundos.'); return; }
+  var orderMode=$('livroExportOrder').value, list=livroExportList(orderMode);
+  if(!list.length){ alert('Não há planos para exportar neste período.'); return; }
+  var aoa=[];
+  aoa.push(['Escola Municipal de Natação de Felgueiras']);
+  aoa.push(['Livro de Planos de Aula']);
+  aoa.push(['Setembro 2026 — Janeiro 2027 · ordenado '+livroOrderLabel(orderMode)]);
+  aoa.push(['Época '+epocaAtual()]);
+  list.forEach(function(p){
+    aoa.push([]);
+    aoa.push([nivelNome(p.nivel)+' · Plano nº '+p.numPlano]);
+    aoa.push(['Período', fmtD(p.dataDe)+' a '+fmtD(p.dataAte)]);
+    aoa.push(['Grupo', (p.grupo||[]).join(', ')]);
+    aoa.push(['Estado', estadoLabel(p.estado)]);
+    if(p.parteInicial && p.parteInicial.length && ((p.parteInicial[0].descricao||'').trim() || (p.parteInicial[0].desenhos&&p.parteInicial[0].desenhos.length))){
+      aoa.push(['Parte Inicial']);
+      aoa.push([(p.parteInicial[0].descricao||'')+livroDrawNote(p.parteInicial[0].desenhos)]);
+    }
+    aoa.push(['Parte Principal']);
+    aoa.push(['#','Conteúdo','Descrição','Critérios de êxito','Erros comuns','Feedbacks']);
+    (p.exercicios||[]).forEach(function(e,i){ aoa.push([i+1, e.conteudo||'', (e.descricao||'')+livroDrawNote(e.desenhos), e.criterios||'', e.erros||'', e.feedback||'']); });
+    if(p.parteFinal && p.parteFinal.length && ((p.parteFinal[0].descricao||'').trim() || (p.parteFinal[0].desenhos&&p.parteFinal[0].desenhos.length))){
+      aoa.push(['Parte Final']);
+      aoa.push([(p.parteFinal[0].descricao||'')+livroDrawNote(p.parteFinal[0].desenhos)]);
+    }
+  });
+  var ws=XLSX.utils.aoa_to_sheet(aoa);
+  ws['!cols']=[{wch:6},{wch:26},{wch:34},{wch:28},{wch:24},{wch:24}];
+  var wb=XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'Livro');
+  XLSX.writeFile(wb, 'livro_planos_'+orderMode+'_'+epocaAtual().replace('/','_')+'.xlsx');
+}
+function downloadWordDoc(filename, bodyHtml, title){
+  var html='<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word" xmlns="http://www.w3.org/TR/REC-html40">'+
+    '<head><meta charset="UTF-8"><title>'+esc(title)+'</title>'+
+    '<!--[if gte mso 9]><xml><w:WordDocument><w:View>Print</w:View><w:Zoom>100</w:Zoom></w:WordDocument></xml><![endif]-->'+
+    '<style>body{font-family:Calibri,Arial,sans-serif;font-size:11pt;color:#1a2332;} h2{color:#0a3d6b;} h3{color:#0a3d6b;} h4{color:#0a3d6b;margin-bottom:2px;} table{border-collapse:collapse;width:100%;} th{background:#0a3d6b;color:#fff;padding:5px;text-align:left;} td{padding:5px;border:1px solid #ccc;vertical-align:top;} @page{size:21cm 29.7cm;margin:2cm;}</style>'+
+    '</head><body>'+bodyHtml+'</body></html>';
+  var blob=new Blob(['\ufeff', html], {type:'application/msword'});
+  var url=URL.createObjectURL(blob);
+  var a=document.createElement('a'); a.href=url; a.download=filename; document.body.appendChild(a); a.click();
+  setTimeout(function(){ document.body.removeChild(a); URL.revokeObjectURL(url); }, 200);
+}
+function exportLivroDOC(){
+  var orderMode=$('livroExportOrder').value, list=livroExportList(orderMode);
+  if(!list.length){ alert('Não há planos para exportar neste período.'); return; }
+  var title='Livro de Planos de Aula';
+  var sub='Setembro 2026 — Janeiro 2027 · ordenado '+livroOrderLabel(orderMode)+' · Época '+epocaAtual();
+  var logoSrc=planoLogo();
+  var body='<div style="text-align:center;border-bottom:3px solid #00acc1;padding-bottom:12px;margin-bottom:16px;">'+
+    (logoSrc?'<img src="'+logoSrc+'" style="height:60px;"><br>':'')+
+    '<h1 style="color:#0a3d6b;margin:6px 0 0;">Escola Municipal de Natação de Felgueiras</h1>'+
+    '<h2 style="color:#1565c0;margin:4px 0 0;font-weight:normal;">'+esc(title)+'</h2>'+
+    '<p style="color:#555;">'+esc(sub)+'</p></div>';
+  list.forEach(function(p,i){
+    body+='<div style="'+(i>0?'page-break-before:always;':'')+'margin-top:18px;">';
+    body+='<h3>'+esc(nivelNome(p.nivel))+' · Plano nº '+esc(p.numPlano)+'</h3>';
+    body+=buildPlanoBodyPlain(p);
+    body+='</div>';
+  });
+  downloadWordDoc('livro_planos_'+orderMode+'_'+epocaAtual().replace('/','_')+'.doc', body, title);
 }
 
 /* ═══════════ EDITOR DE DESENHO (SVG VETORIAL) ═══════════ */
@@ -2891,6 +3037,9 @@ $('btnOpenGE').onclick=openGE;
 $('btnOpenLivro').onclick=openLivro;
 $('btnBackLivro').onclick=closeLivro;
 $('livroUnlockBtn').onclick=toggleLivroEditMode;
+$('livroExportPDF').onclick=exportLivroPDF;
+$('livroExportXLSX').onclick=exportLivroXLSX;
+$('livroExportDOC').onclick=exportLivroDOC;
 $('livroReuseClose').onclick=function(){ $('livroReuseOverlay').classList.add('hidden'); };
 $('livroReuseSave').onclick=saveLivroReuse;
 $('livroDateClose').onclick=function(){ $('livroDateOverlay').classList.add('hidden'); };
